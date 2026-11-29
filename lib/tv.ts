@@ -116,7 +116,7 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       ...(archive ? { publishedBefore: new Date(Date.now() - 365 * 86400000).toISOString() }
         : { publishedAfter: new Date(Date.now() - recentDays * 86400000).toISOString() })
     }).catch(error => {
-      if (tvErrorDetails(error).code !== "YOUTUBE_QUOTA" || !origins.size) throw error;
+      if (!["YOUTUBE_QUOTA", "YOUTUBE_SEARCH_QUOTA"].includes(tvErrorDetails(error).code) || !origins.size) throw error;
       return null;
     })));
     if (searches.some(result => !result)) warnings.push("YouTube search quota ran out. This mix includes picks from available channels.");

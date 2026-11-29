@@ -2,6 +2,7 @@ import type { UserSettings } from "./config";
 import type { TvProfile } from "./tv-profile";
 import type { youtube_v3 } from "googleapis";
 import { adminDb } from "./firebase";
+import { tvErrorDetails } from "./tv-error";
 import { getSubscribedChannelIds, readOptionalPlaylist, youtubeForUser } from "./google";
 import { channelLookup, channelSourceKey, lifeSkillsPublishers, popCulturePublishers, tvDiscoveryCreators, tvFavoriteCreators } from "./channel-sources";
 import { isStudioHandle } from "./studio-sources";
@@ -16,8 +17,12 @@ async function channelUploads(yt: youtube_v3.Youtube, channelId: string, uploads
     if (!playlistWarnings.length && items.length) return items;
   }
 
-  const result = await yt.search.list({ part: ["snippet"], channelId, type: ["video"], order: "date", maxResults: 24 });
-  const items = (result.data.items ?? []).flatMap(item =>
+  const result = await yt.search.list({ part: ["snippet"], channelId, type: ["video"], order: "date", maxResults: 24 }).catch(error => {
+    if (!["YOUTUBE_SEARCH_QUOTA", "YOUTUBE_QUOTA"].includes(tvErrorDetails(error).code)) throw error;
+    warnings.push(`Skipped search fallback for ${label}: YouTube's daily search allowance is used. Other channel uploads remain available.`);
+    return null;
+  });
+  const items = (result?.data.items ?? []).flatMap(item =>
     item.id?.videoId && item.snippet?.channelId === channelId
       ? [{ contentDetails: { videoId: item.id.videoId }, snippet: { title: item.snippet.title } }]
       : []

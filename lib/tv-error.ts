@@ -11,6 +11,9 @@ export function tvErrorDetails(error: unknown) {
   const reason = typeof provider === "string" ? provider : provider?.errors?.[0]?.reason ?? provider?.status;
   if (reason === "playlistNotFound") return { status: 404, code: "PLAYLIST_NOT_FOUND", error: "YouTube could not open the saved TV playlist. Use Build my TV playlist to reconnect it or create a replacement if it was deleted." };
   if (reason === "manualSortRequired") return { status: 400, code: "MANUAL_SORT_REQUIRED", error: "YouTube requires this playlist's ordering to be Manual before the app can keep videos shortest-first. Open the playlist in YouTube, set its sort order to Manual, then retry." };
+  if (reason === "rateLimitExceeded" && /search queries|search query/i.test(failure?.message ?? "") && /per day|daily/i.test(failure?.message ?? "")) {
+    return { status: 429, code: "YOUTUBE_SEARCH_QUOTA", error: "YouTube's daily search allowance is exhausted. Available channel uploads can still supply this mix." };
+  }
   if (reason === "quotaExceeded" || reason === "dailyLimitExceeded") {
     return { status: 429, code: "YOUTUBE_QUOTA", error: "YouTube API quota is exhausted for this Google Cloud project. Wait for quota to reset before building again." };
   }
@@ -24,3 +27,4 @@ export function tvErrorDetails(error: unknown) {
   const safeMessage = message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/(access_token|refresh_token|client_secret)=([^&\s]+)/gi, "$1=[redacted]").slice(0, 600);
   return { status: 400, code: reason ?? "TV_REQUEST_FAILED", error: safeMessage };
 }
+

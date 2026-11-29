@@ -73,3 +73,10 @@ test('a deleted source is skipped while YouTube quota errors still stop the run'
   await assert.rejects(readOptionalPlaylist(youtube, 'studio', 12, warnings, 'studio archive'));
   await assert.rejects(findOwnedStationPlaylist(youtube, 'tv'));
 });
+
+
+test('daily search limits remain distinct from general quota so channel discovery can continue', () => {
+  const result = tvErrorDetails({message: "Quota exceeded for quota metric 'Search Queries' and limit 'Search Queries per day'", response: {data: {error: {errors: [{reason: 'rateLimitExceeded'}]}}}});
+  assert.equal(result.code, 'YOUTUBE_SEARCH_QUOTA');
+  assert.match(result.error, /channel uploads/);
+});
