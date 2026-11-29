@@ -95,3 +95,9 @@ test('pop culture craftsmanship features can be evergreen without admitting stal
  assert.equal(passesMetadataFilter(video('Couture craftsmanship: How a jacket is made', 0, {publishedAt: '2026-03-01'}), p, now), true);
  assert.equal(passesMetadataFilter(video('Breaking celebrity news this week', 0, {publishedAt: '2026-03-01'}), p, now), false);
 });
+
+test('fashion publisher aliases resolve to the verified official channel IDs', () => {
+ const {channelLookup} = require('../lib/channel-sources.ts');
+ assert.deepEqual(channelLookup('GQ'), {id: ['UCsEukrAd64fqA7FjwkmZ_Dw']});
+ assert.deepEqual(channelLookup('ArchitecturalDigest'), {id: ['UC0k238zFx-Z8xFH0sxCrPJg']});
+});

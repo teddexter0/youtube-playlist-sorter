@@ -2,6 +2,8 @@ import { usTvNetworks } from "./tv-network-sources";
 
 // Public channel IDs keep existing station settings working when handles change.
 const channelSources = [
+  { id: "UCsEukrAd64fqA7FjwkmZ_Dw", handles: ["gq", "gqvideos"] },
+  { id: "UC0k238zFx-Z8xFH0sxCrPJg", handles: ["architecturaldigest", "archdigest"] },
   ...usTvNetworks.flatMap(source => "id" in source ? [{ id: source.id, handles: [source.handle.toLowerCase()] }] : []),
   { id: "UC415bOPUcGSamy543abLmRA", handles: ["cleoabram"] },
   { id: "UCY1kMZp36IQSyNx_9h4mpCg", handles: ["markrober"] },

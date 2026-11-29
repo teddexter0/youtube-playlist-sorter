@@ -125,7 +125,7 @@ async function run() {
         filters: { lightViewing: profile?.lightViewing, maxVideoMinutes: profile?.maxVideoMinutes, aiEnabled: profile?.aiEnabled }, targetMinutes: profile?.sessionMinutes, seconds: videos.reduce((sum, v) => sum + parseIsoDurationSeconds(v.contentDetails?.duration), 0),
         highlights: queue.slice(0, 4).map(item => [item.snippet?.title, item.snippet?.videoOwnerChannelTitle]) };
     }));
-    console.log("Verified lineup:", JSON.stringify({ automatic: user.stationAutopilot, runs: status }));
+    for (const row of status) console.log("Verified station:", JSON.stringify({ automatic: user.stationAutopilot, ...row }));
     return;
   }
   if (!user.stationAutopilot) {
@@ -178,7 +178,11 @@ async function run() {
 }
 
 run().catch(error => {
-  const code = typeof error.code === "string" && /^[a-zA-Z0-9_-]+$/.test(error.code) ? error.code : "UNKNOWN";
-  console.log("Requested TV refresh: could not complete (" + code + ").");
+  try {
+    const { tvErrorDetails } = require("../lib/tv-error.ts");
+    const details = tvErrorDetails(error);
+    console.log("Requested TV refresh:", JSON.stringify({ code: details.code, error: details.error }));
+  } catch {
+    console.log("Requested TV refresh: could not complete (UNKNOWN).");
+  }
 });
-
