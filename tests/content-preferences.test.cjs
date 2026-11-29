@@ -24,7 +24,7 @@ test('weekly nostalgia discovery rotates actual titles and searches new uploads 
   const profile = tvProfileSchema.parse({ stationMode: 'childhood', franchises });
   const initial = planTvSearches(profile, 0), next = planTvSearches(profile, 8);
   assert.equal(initial.length, 8);
-  assert.ok(initial.every(q => q.archive === false && q.recentDays === 365));
+  assert.ok(initial.every(q => q.archive === false && q.recentDays === 365 * 8));
   assert.ok(next.some(q => q.topic.startsWith('Show 9 ')));
   assert.deepEqual(planTvSearches(tvProfileSchema.parse({ stationMode: 'childhood' }), 0), []);
 });
@@ -90,3 +90,4 @@ test('personal childhood titles and reference links remain scoped to the owner p
   assert.deepEqual(other.childhood.franchises, []);
   assert.deepEqual(other.childhood.referenceUrls, []);
 });
+

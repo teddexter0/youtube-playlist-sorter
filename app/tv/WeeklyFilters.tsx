@@ -27,7 +27,7 @@ export default function WeeklyFilters({ name, profile, aiAvailable, busy, onSave
       <div className="grid">
         <label>Time per update <input type="range" min={15} max={720} step={15} value={filters.sessionMinutes} onChange={event => patch({ sessionMinutes: Number(event.target.value) })} /><strong>{filters.sessionMinutes} minutes</strong></label>
         <label>Longest video in minutes<input type="number" min={2} max={480} value={filters.maxVideoMinutes} onChange={event => patch({ maxVideoMinutes: Number(event.target.value) })} /></label>
-        <label>Max per topic<input type="number" min={1} max={4} value={filters.maxPerTopic} onChange={event => patch({ maxPerTopic: Number(event.target.value) })} /></label>
+        <label>Max per topic<input type="number" min={1} max={3} value={filters.maxPerTopic} onChange={event => patch({ maxPerTopic: Number(event.target.value) })} /></label>
       </div>
       <label>Hard passes<textarea rows={3} value={avoid} onChange={event => { setAvoid(event.target.value); setStatus(""); }} /><small>One phrase per line. Matches in video metadata are excluded.</small></label>
       <p className="fineprint">AI is optional. If enabled, it sends your interests, filters and candidate metadata to the configured AI provider and may incur provider charges.</p>
@@ -36,3 +36,4 @@ export default function WeeklyFilters({ name, profile, aiAvailable, busy, onSave
     </fieldset>
   </details>;
 }
+

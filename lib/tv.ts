@@ -1,3 +1,4 @@
+import { tasteAffinity, diverseRankingWindow, mixTopic } from "./discovery";
 import crypto from "crypto";
 import type { UserSettings } from "./config";
 import { adminDb } from "./firebase";
@@ -95,9 +96,9 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     const day = Math.floor(Date.now() / 86400000);
     const cursor = key === "tv" ? user.tvSearchCursor ?? 0 : user.stationCursors?.[key] ?? 0;
     const topics = planTvSearches(profile, cursor);
-    if (profile.useSubscriptions && accountTaste?.subscriptionTopics?.length && topics.some(topic => topic.discovery)) {
+    if (profile.stationMode === "tv" && profile.useSubscriptions && accountTaste?.subscriptionTopics?.length && topics.some(topic => topic.discovery)) {
       const lastDiscovery = topics.map((topic, index) => topic.discovery && (!profile.strictComfort || index !== 2)).lastIndexOf(true);
-      if (lastDiscovery >= 0) topics[lastDiscovery] = { topic: accountTaste.subscriptionTopics[day % accountTaste.subscriptionTopics.length], discovery: true, archive: false, recentDays: 30 };
+      if (lastDiscovery >= 0) topics[lastDiscovery] = { topic: accountTaste.subscriptionChannels?.length ? `${accountTaste.subscriptionChannels[(day + cursor) % accountTaste.subscriptionChannels.length].title} latest` : accountTaste.subscriptionTopics[(day + cursor) % accountTaste.subscriptionTopics.length], discovery: true, archive: false, recentDays: 30 };
     }
     if (profile.preferredHandles.length || profile.studioHandles.length || profile.publisherSources.length || profile.mandatoryDaily || ["faith", "popculture", "lifeskills"].includes(profile.stationMode)) {
       const direct = await stationSources(user, profile, cursor);
@@ -132,9 +133,9 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
         warnings.push(`A reference playlist (${id}) could not be read by YouTube. Check its full link and visibility; the rest of your mix can continue.`);
       }
     }
-    if (profile.useSubscriptions && key === "tv") {
+    if (profile.useSubscriptions && profile.stationMode !== "faith") {
       const subscribed = Array.from(await getSubscribedChannelIds(youtube));
-      const chosen = Array.from({ length: Math.min(6, subscribed.length) }, (_, i) => subscribed[(day * 6 + i) % subscribed.length]);
+      const chosen = Array.from({ length: Math.min(12, subscribed.length) }, (_, i) => subscribed[(day * 12 + cursor + i) % subscribed.length]);
       if (chosen.length) {
         const details = await youtube.channels.list({ part: ["contentDetails"], id: chosen });
         for (const channel of details.data.items ?? []) {
@@ -177,19 +178,22 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       if (profile.allowClassicFootball && /\b201\d\b|\b2020\b/.test(candidate.title) && categoryForVideo(candidate) === "football") { candidate.score = Math.max(0.85, candidate.score); candidate.classicFootball = true; }
       return blockedChannels.has(candidate.channelId) || !passesMetadataFilter(candidate, profile) ? [] : [candidate];
     });
-    if (profile.aiEnabled && candidates.length) {
+    {
       const likedIds = Object.entries(user.tvFeedback ?? {}).filter(([, f]) => f.action === "like").slice(-20).map(([id]) => id);
       const liked = await getVideos(youtube, likedIds);
+      const likedTitles = [...(accountTaste?.likedTitles ?? []), ...liked.map(v => v.snippet?.title ?? "")];
+      candidates = candidates.map(video => ({ ...video, score: video.score + tasteAffinity(video, likedTitles) }));
       const now = Date.now();
       const requiredLane = (video: TvCandidate) => Number(profile.mandatoryDaily && ["trailers", "football"].includes(categoryForVideo(video)));
       if (profile.stationMode !== "childhood") candidates.sort((a, b) => requiredLane(b) - requiredLane(a) || tvRankingScore(b, profile, now) - tvRankingScore(a, profile, now));
-      try {
-        candidates = await rankTvCandidates(candidates.slice(0, 120), profile, [...(accountTaste?.likedTitles ?? []), ...liked.map((v) => v.snippet?.title ?? "")]);
+      if (profile.aiEnabled && candidates.length) try {
+        candidates = await rankTvCandidates(diverseRankingWindow(candidates, profile, categoryForVideo), profile, likedTitles);
       } catch (error) {
         if (!region) throw error;
         warnings.push("AI ranking was unavailable. This mix used your viewing rules and YouTube metadata.");
       }
-    } else if (!profile.aiEnabled) {
+    }
+    if (!profile.aiEnabled) {
       warnings.push("AI is off: selection uses search relevance, metadata filters and diversity rules, plus recent viewership outside Childhood Recaps.");
     }
     const categoryCounts = new Map<TvLane, number>();
@@ -217,16 +221,20 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       monthlyMotorsportSeen: recent.some((v) => v.category === "motorsport")
       , classicFootballSeen: recent.some(v => v.classicFootball)
     });
-    const orderByDuration = profile.durationOrder && !(profile.strictComfort && key === "tv");
+    const orderByDuration = profile.durationOrder;
     let orderQueue = orderByDuration && !appendBatch && !refresh?.token;
     if (orderByDuration) videos = videos.sort((a, b) => a.durationSeconds - b.durationSeconds);
     if (profile.mandatoryDaily) for (const lane of ["trailers", "football"] as const) {
       if (!videos.some(v => categoryForVideo(v) === lane) && !(categoryCounts.get(lane) ?? 0)) warnings.push(`No suitable unseen ${lane} could be added today. Freshness, source checks, time limits and topic caps still apply.`);
     }
-    if ([...categoryCounts.values()].some((count) => count > profile.maxPerTopic)) warnings.push("Your existing queue already has a topic above the new cap. No more of that topic will be added; manage older items in YouTube.");
+    const queuedTopics = new Map<string, number>();
+    queuedCandidates.forEach(video => { const topic = mixTopic(video, profile, categoryForVideo(video)); queuedTopics.set(topic, (queuedTopics.get(topic) ?? 0) + 1); });
+    if (profile.stationMode !== "faith" && [...queuedTopics.values()].some(count => count > profile.maxPerTopic)) warnings.push("Your existing queue already has a topic above the new cap. No more of that topic will be added; manage older items in YouTube.");
     if (!videos.length) warnings.push(refresh?.retiring.length && !existingItems.length
       ? "No suitable replacement picks were found. Your current playlist is still in place."
       : "No new picks fit this mix. Check your topics, seen videos and duration limits.");
+    const selectedSeconds = deliveredSeconds + videos.reduce((total, video) => total + video.durationSeconds, 0);
+    if (selectedSeconds < profile.sessionMinutes * 60 * 0.9) warnings.push(`This search found ${Math.round(selectedSeconds / 60)} of the requested ${profile.sessionMinutes} minutes within your source, topic and seen-video rules.`);
     const results: TvRun["videos"] = [];
     if (refresh?.token && !refresh.started && videos.length) await beginStationRefresh(user.userId, key, refresh.token, refresh.retiring);
     let queuedDurations: number[] = [];
@@ -235,6 +243,7 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       catch (error) {
         if (tvErrorDetails(error).code !== "MANUAL_SORT_REQUIRED") throw error;
         orderQueue = false;
+        warnings.push("YouTube requires this playlist to use manual sorting before shortest-first ordering can be applied.");
       }
     }
     for (const video of videos) {
@@ -290,3 +299,4 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     });
   }
 }
+

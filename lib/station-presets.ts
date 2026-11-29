@@ -13,7 +13,7 @@ export function stationProfiles(user: UserSettings, owner = false, preferences: 
     franchises: [...new Set([...(user.tv?.franchises ?? []), ...personal.franchises])].slice(0, 200),
     excludeHorror: true, mandatoryDaily: true, allowClassicFootball: true, footballFocus: "european-world-cup", monthlyMotorsport: true
   } : {}), strictComfort: owner ? true : user.tv?.strictComfort ?? false, durationOrder: true, rollingQueue: true, liveEnabled: true });
-  const side = (key: StationKey, interests: string[], handles: string[] = []) => tvProfileSchema.parse({ stationMode: key, playlistId: user.stationProfiles?.[key]?.playlistId ?? (key === "faith" ? user.playlistIds.newNj : "") ?? "", interests, preferredHandles: handles, durationOrder: true, rollingQueue: true, lightViewing: false, sharedTv: true, maxVideoMinutes: key === "faith" || key === "lifeskills" ? 90 : 40, sessionMinutes: 120, discoveryPercent: 0, liveEnabled: true });
+  const side = (key: StationKey, interests: string[], handles: string[] = []) => tvProfileSchema.parse({ stationMode: key, playlistId: user.stationProfiles?.[key]?.playlistId ?? (key === "faith" ? user.playlistIds.newNj : "") ?? "", interests, preferredHandles: handles, durationOrder: true, rollingQueue: true, lightViewing: false, sharedTv: true, maxVideoMinutes: key === "faith" || key === "lifeskills" ? 90 : 40, sessionMinutes: defaultSessionMinutes, discoveryPercent: 35, liveEnabled: true });
   return {
     tv,
     childhood: tvProfileSchema.parse({ ...side("childhood", []), ...(owner ? preferences.childhood : {}), sessionMinutes: defaultSessionMinutes, maxVideoMinutes: 480, ...user.stationProfiles?.childhood, stationMode: "childhood", lightViewing: false, durationOrder: true, rollingQueue: true, liveEnabled: true }),
@@ -23,3 +23,4 @@ export function stationProfiles(user: UserSettings, owner = false, preferences: 
     ...Object.fromEntries((["custom1", "custom2", "custom3"] as const).map(key => [key, tvProfileSchema.parse({ ...user.stationProfiles?.[key], stationMode: "tv", durationOrder: true, rollingQueue: true })])) as Record<"custom1" | "custom2" | "custom3", TvProfile>
   };
 }
+

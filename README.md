@@ -112,3 +112,28 @@ Public information pages: `/privacy`, `/terms` and `/credits`.
 - [YouTube Data API](https://developers.google.com/youtube/data)
 - [Google Data Portability availability](https://support.google.com/accounts/answer/14452558)
 - [Data Portability recurring access](https://developers.google.com/data-portability/user-guide/time-based)
+
+
+### Varied four-hour discovery
+
+New profiles default to 240 minutes. Existing personal stations receive a one-time,
+owner-scoped migration to 240 minutes; subsequent duration edits remain respected.
+Non-NJ selections enforce at most three videos per topic (or a smaller saved cap),
+including items already delivered during a resumed refresh or top-up. Childhood
+uses the saved franchise catalogue, Life Skills uses practical domains, and sports
+use individual sports. NJ remains subscription-only and exempt from topic caps.
+
+Life Skills rotates across parenting, money, adulthood, etiquette, hygiene, first
+aid, home and car maintenance, work, consumer issues and other everyday skills.
+TV expands through rotating visual documentary, manufacturing, automotive, talent,
+travel, fashion and experiment searches as well as verified publisher uploads.
+Subscription sampling advances with each run across all non-NJ stations, and
+metadata affinity from liked titles works with AI disabled. AI candidate windows
+retain representatives of every topic before admitting more from large sources.
+Familiar creators remain examples rather than a publisher allowlist.
+
+Duration ordering applies to comfort TV as well as other stations. A run that
+cannot fill its requested duration reports the available minutes; it never pads
+with seen videos or silently breaks topic/source filters. A four-hour target is
+not a guarantee when unseen supply, YouTube quota or content rules limit a run.
+Existing cron schedules and verified-before-retirement replacement remain in use.

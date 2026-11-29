@@ -7,10 +7,10 @@ const { defaultTvProfile, categoryForVideo, selectTvMix, passesMetadataFilter } 
 const now = Date.parse('2026-11-01T12:00:00Z');
 const video = (id, patch = {}) => ({ videoId: id, title: 'Something worth watching', description: '', channelId: id, channelTitle: 'A channel', topic: 'Science', durationSeconds: 600, publishedAt: '2026-10-30T00:00:00Z', score: .9, reason: 'A match', ...patch });
 
-test('related football niches share one four-video ceiling, including existing queue items', () => {
+test('related football niches share one three-video ceiling, including existing queue items', () => {
   const candidates = Array.from({ length: 16 }, (_, i) => video(`v${i}`, { title: i % 2 ? 'Champions League match highlights' : 'FIFA World Cup goals', topic: i % 2 ? 'UEFA' : 'FIFA' }));
-  assert.equal(selectTvMix(candidates, { ...defaultTvProfile, sessionMinutes: 240 }, new Set(), now).length, 4);
-  const mix = selectTvMix(candidates, { ...defaultTvProfile, sessionMinutes: 240 }, new Set(), now, { categoryCounts: new Map([['football', 3]]) });
+  assert.equal(selectTvMix(candidates, { ...defaultTvProfile, sessionMinutes: 240 }, new Set(), now).length, 3);
+  const mix = selectTvMix(candidates, { ...defaultTvProfile, sessionMinutes: 240 }, new Set(), now, { categoryCounts: new Map([['football', 2]]) });
   assert.equal(mix.length, 1);
   assert.equal(categoryForVideo(mix[0]), 'football');
 });
@@ -124,8 +124,8 @@ test('short official TV previews are eligible in family mode and remain subject 
 });
 
 test('two-hour compact mix fits many clips, rotates official networks, and honors smaller requested runtimes', () => {
-  assert.equal(defaultTvProfile.sessionMinutes, 120);
-  const p = { ...defaultTvProfile, strictComfort: true, mandatoryDaily: true };
+  assert.equal(defaultTvProfile.sessionMinutes, 240);
+  const p = { ...defaultTvProfile, strictComfort: true, mandatoryDaily: true, sessionMinutes: 120 };
   const lanes = ['football', 'technology', 'travel', 'nature', 'music', 'food', 'comedy', 'gaming'];
   const pool = lanes.flatMap(category => Array.from({ length: 6 }, (_, i) =>
     video(`${category}-${i}`, { category, durationSeconds: [250, 310, 420, 465, 800, 1050][i] })));
@@ -141,3 +141,4 @@ test('two-hour compact mix fits many clips, rotates official networks, and honor
   const resumed = selectTvMix(pool, { ...p, sessionMinutes: 30 }, new Set(), now, { deliveredSeconds: 600 });
   assert.ok(resumed.reduce((sum, v) => sum + v.durationSeconds, 600) <= 30 * 60);
 });
+

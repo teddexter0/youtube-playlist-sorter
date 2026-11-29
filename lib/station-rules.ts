@@ -4,14 +4,30 @@ import { channelSourceKey, lifeSkillsPublishers, popCulturePublishers } from "./
 export const stationNames = { tv: "TV", childhood: "New Childhood Recaps", faith: "NEW NJ", popculture: "NEW POP CULTURE", lifeskills: "New life skills", custom1: "My channel 2", custom2: "My channel 3", custom3: "My channel 4" } as const;
 const faithTopics = /\b(sermons?|bible|biblical|jesus|christian|gospel|scripture|prayer|church|worship|theology|devotionals?|testimon(?:y|ies))\b/i;
 const practicalTopics = {
+  parenting: /\b(parenting|parents?|raising (?:kids|children)|child development|toddler|baby care)\b/i,
+  childhood: /\b(childhood|growing up|puberty|adolescen\w*|emotional regulation)\b/i,
+  money: /\b(money|budget\w*|saving|banking|personal finance|debt|credit|investing|taxes?|insurance)\b/i,
+  etiquette: /\b(etiquette|manners|dining|hosting|politeness)\b/i,
+  hygiene: /\b(hygiene|grooming|dental|dentist|teeth|skin care|skincare|hair care|dermatolog\w*)\b/i,
+  safety: /\b(first aid|cpr|choking|aed|wound care|severe bleeding|burns?|bleeding)\b/i,
+  emergency: /\b(fire safety|gas leak|emergency kit|preparedness|evacuation|disaster)\b/i,
+  outdoors: /\b(swimming|water safety|survival|outdoor safety)\b/i,
+  adulthood: /\b(adulting|adulthood|renting|moving out|bills|documents|contracts|consumer rights)\b/i,
+  relationships: /\b(conversation|communication|conflict|boundaries|friendship|grief|supporting a friend|difficult conversations)\b/i,
+  work: /\b(job interview|workplace|salary negotiation|career skills|resume|cv)\b/i,
+  digital: /\b(digital safety|scams?|privacy|passwords?|fraud|cybersecurity|online safety)\b/i,
+  travel: /\b(travel|airports?|packing|transport safety)\b/i,
+  repairs: /\b(home repairs?|plumbing|electrical safety|tool safety|diy repairs?)\b/i,
+  automotive: /\b(car maintenance|roadside|tyre|tire|breakdown)\b/i,
+  clothing: /\b(laundry|sewing|buttons|repairing clothes|clothing care|stains)\b/i,
+  kitchen: /\b(food safety|cookery|cooking|meal prep|food storage|kitchen science|leftovers)\b/i,
+  household: /\b(cleaning|household|home care)\b/i,
   sleep: /\b(sleep(?:ing)?|circadian|insomnia|melatonin|dreaming|jet lag|naps?)\b/i,
-  safety: /\b(first aid|cpr|swimming|water safety|survival|emergency kit|preparedness|choking|aed|wound care|severe bleeding|fire safety)\b/i,
-  health: /\b(nutrition|hormones?|bone health|bone growth|exercise|muscles?|hydration|caffeine|skin care|skincare|hygiene|immune system)\b/i,
-  kitchen: /\b(food safety|cookery|cooking|meal prep|food storage|kitchen science)\b/i,
-  learning: /\b(study skills|studying|memory|learning|focus|attention|procrastination|habit formation|spaced repetition|decision.making|cognitive bias)\b/i,
-  daily: /\b(life skills|life hacks?|etiquette|budgeting|insurance|grooming|cleaning|household|laundry|tool safety|diy repairs?)\b/i,
+  health: /\b(nutrition|hormones?|bone health|exercise|fitness|posture|mobility|muscles?|hydration|caffeine|immune system|food labels)\b/i,
+  learning: /\b(study skills|studying|memory|learning|focus|attention|procrastination|habit formation|time management|spaced repetition|decision.making|cognitive bias|critical thinking)\b/i,
+  daily: /\b(life skills|life hacks?|everyday situations|practical advice)\b/i,
 };
-const evidenceFormat = /\b(science|evidence|research|experiment|biology|neuroscience|how (?:to|does|do|your|we)|why|guide|tutorial|explained|what happens|tips|technique|demonstration|practical|training|basics|checklist)\b/i;
+const evidenceFormat = /\b(science|evidence|research|experiment|biology|neuroscience|how (?:to|does|do|your|we)|why|guide|tutorial|explained|what happens|advice|skills|tips|technique|demonstration|practical|training|basics|checklist)\b/i;
 const lifeSkillsBlocked = /\b(therapy|therapist|psychotherapy|counsel(?:l)?ing|trauma healing|yoga|ayurveda|chakras?|reiki|spiritual(?:ity)?|religion|religious|sermons?|prayers?|scripture|bible|quran|worship|faith healing|manifest(?:ing|ation|ed|s)?|law of attraction|law of assumption|affirmations?|subliminals?|astrology|horoscopes?|energy healing|robert greene|48 laws of power|miracle cure|detox cure)\b/i;
 const generalScience = /\b(science|biology|physics|chemistry|neuroscience|anatomy|human body|brain|experiments?|scientists?|what happens|how (?:it|your|the .+?) works)\b/i;
 const popCultureTopics = /\b(celebrity|celebrities|pop culture|entertainment news|red carpet|met gala|fashion|awards|oscars?|emmys?|grammys?|golden globes?|movie cast|cast interview|cast reunion|actors? roundtables?)\b/i;
@@ -41,7 +57,7 @@ function fitsLifeSkills(video: TvCandidate) {
   const practical = Object.values(practicalTopics).some(pattern => pattern.test(video.title));
   const topic = lifeSkillsTopic(video);
   if (practical && (publisher || evidenceFormat.test(video.title) || topic === "safety")) return true;
-  return publisher && generalScience.test(video.title) && !/\b(quiz|riddles?|trivia test|personality test)\b/i.test(video.title);
+  return (publisher || evidenceFormat.test(video.title)) && generalScience.test(video.title) && !/\b(quiz|riddles?|trivia test|personality test)\b/i.test(video.title);
 }
 export function activeStationKeys(user: import("./config").UserSettings): StationKey[] {
   if (user.enabledStations) return [...new Set(user.enabledStations)];
@@ -72,3 +88,4 @@ export function dueStations(slot: "evening" | "morning", date = new Date()): Sta
   return slot === "morning" ? day === "Sat" ? ["childhood", "popculture", "lifeskills"] : [] : ["tv", ...(day === "Fri" ? ["faith" as const] : [])];
 }
 export function sortedVideoOrder<T extends { durationSeconds: number }>(videos: T[]) { return [...videos].sort((a, b) => a.durationSeconds - b.durationSeconds); }
+

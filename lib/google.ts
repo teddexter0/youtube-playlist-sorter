@@ -18,6 +18,7 @@ export async function getYouTubeAccountTaste(youtube: youtube_v3.Youtube) {
   return {
     interests: deriveTasteTopics([...likedVideos, ...channels], names),
     subscriptionTopics: deriveTasteTopics(channels, names),
+    subscriptionChannels: channels.flatMap(channel => channel.id && channel.snippet?.title ? [{ id: channel.id, title: channel.snippet.title }] : []),
     likedTitles: likedVideos.map((video) => video.snippet?.title ?? "").filter(Boolean),
     likedVideoIds: likedVideos.map((video) => video.id ?? "").filter(Boolean),
     subscriptionCount: channelIds.length,
@@ -228,3 +229,4 @@ export async function playlistVideoRefs(youtube: youtube_v3.Youtube, playlistId:
     }))
     .filter((item) => item.videoId);
 }
+

@@ -73,7 +73,18 @@ async function run() {
         const id = item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId;
         return id ? [id] : [];
       }));
-      return { station, count: queue.length, oldEntries: queue.filter(item => old.has(item.id)).length, phase: marker?.phase,
+      const { categoryForVideo } = require("../lib/tv-profile.ts");
+      const { mixTopic } = require("../lib/discovery.ts");
+      const byId = new Map(videos.map(video => [video.id, video]));
+      const ordered = queue.map(item => byId.get(item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId)).filter(Boolean);
+      const durations = ordered.map(video => parseIsoDurationSeconds(video.contentDetails?.duration));
+      const topics = {};
+      for (const video of ordered) {
+        const candidate = { title: video.snippet?.title ?? "", channelTitle: video.snippet?.channelTitle ?? "", channelId: video.snippet?.channelId ?? "", description: video.snippet?.description ?? "", topic: "" };
+        const topic = mixTopic(candidate, profile, categoryForVideo(candidate));
+        topics[topic] = (topics[topic] ?? 0) + 1;
+      }
+      return { station, shortestFirst: durations.every((seconds, i) => i === 0 || seconds >= durations[i-1]), channels: new Set(videos.map(video => video.snippet?.channelId)).size, topics, count: queue.length, oldEntries: queue.filter(item => old.has(item.id)).length, phase: marker?.phase,
         targetMinutes: profile?.sessionMinutes, seconds: videos.reduce((sum, v) => sum + parseIsoDurationSeconds(v.contentDetails?.duration), 0),
         highlights: queue.slice(0, 4).map(item => [item.snippet?.title, item.snippet?.videoOwnerChannelTitle]) };
     }));
@@ -84,7 +95,7 @@ async function run() {
     await enableStations(user, true);
     user = (await ref.get()).data();
   }
-  if (process.argv[3] === "replace-lineup") {
+  if (["replace-lineup", "discovery-refresh"].includes(process.argv[3])) {
     const { listPlaylistItems, youtubeForUser } = require("../lib/google.ts");
     const yt = youtubeForUser(user);
     const keys = activeStationKeys(user);
@@ -96,11 +107,11 @@ async function run() {
       return { station, count, scheduled: claim.data()?.complete ?? null, issue: claim.data()?.error ?? null };
     }));
     console.log("Previous lineup:", JSON.stringify(previous));
-    const results = await runStations(user, "evening", now, { trigger: "kickoff", replaceToday: true });
+    const results = await runStations(user, "evening", now, { trigger: "kickoff", replaceToday: true, ...(process.argv[3] === "discovery-refresh" ? { refreshVersion: "discovery-v1" } : {}) });
     const current = (await ref.get()).data();
     const status = await Promise.all(keys.map(async station => {
       const slot = ["childhood", "popculture", "lifeskills"].includes(station) ? "morning" : "evening";
-      const marker = (await ref.collection("stationRuns").doc(`${today}--${slot}--${station}--replacement`).get()).data();
+      const marker = (await ref.collection("stationRuns").doc(`${today}--${slot}--${station}${process.argv[3] === "discovery-refresh" ? "--discovery-v1" : ""}--replacement`).get()).data();
       const profile = station === "tv" ? current.tv : current.stationProfiles?.[station];
       return { station, targetMinutes: profile?.sessionMinutes, complete: marker?.complete === true,
         replacement: marker?.replacement, code: results.find(result => result.station === station)?.code, error: marker?.error };
@@ -133,3 +144,4 @@ run().catch(error => {
   const code = typeof error.code === "string" && /^[a-zA-Z0-9_-]+$/.test(error.code) ? error.code : "UNKNOWN";
   console.log("Requested TV refresh: could not complete (" + code + ").");
 });
+

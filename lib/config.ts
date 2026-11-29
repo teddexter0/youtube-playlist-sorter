@@ -54,6 +54,7 @@ export type UserSettings = {
   enabledStations?: import("./station-rules").StationKey[];
   personalStationVersion?: number;
   personalLineupDurationRaised?: boolean;
+  personalDiscoveryVersion?: number;
   tvLineupAppendStations?: import("./station-rules").StationKey[];
   stationCursors?: Partial<Record<import("./station-rules").StationKey, number>>;
   tvHistory?: string[];
@@ -89,3 +90,4 @@ export type AppLog = {
   data?: Record<string, unknown>;
   createdAt: string;
 };
+

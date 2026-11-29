@@ -15,7 +15,7 @@ const nairobiHour = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Nairobi
 const dayMs = 86400000;
 const morningStations = new Set<StationKey>(["childhood", "popculture", "lifeskills"]);
 // A full daily replacement spends two 50-unit writes per item. Leave room for discovery and verification.
-const personalQueueLimits: Record<StationKey, number> = { tv: 44, faith: 9, childhood: 9, popculture: 14, lifeskills: 18, custom1: 14, custom2: 14, custom3: 14 };
+const personalQueueLimits: Record<StationKey, number> = { tv: 60, faith: 30, childhood: 30, popculture: 40, lifeskills: 45, custom1: 45, custom2: 45, custom3: 45 };
 
 export function hasDailyPersonalStations(user: UserSettings) {
   const owner = envValue("PERSONAL_STATION_EMAIL");
@@ -23,22 +23,22 @@ export function hasDailyPersonalStations(user: UserSettings) {
 }
 
 async function raisePersonalLineupDuration(user: UserSettings) {
-  if (!hasDailyPersonalStations(user) || user.personalLineupDurationRaised) return user;
+  if (!hasDailyPersonalStations(user) || user.personalDiscoveryVersion === 1) return user;
   const ref = adminDb().collection("users").doc(user.userId);
   return adminDb().runTransaction(async tx => {
     const saved = (await tx.get(ref)).data() as UserSettings & { tvLockUntil?: number };
-    if (!saved || saved.personalLineupDurationRaised || !hasDailyPersonalStations(saved)) return saved ?? user;
+    if (!saved || saved.personalDiscoveryVersion === 1 || !hasDailyPersonalStations(saved)) return saved ?? user;
     if ((saved.tvLockUntil ?? 0) > Date.now()) throw new Error("A playlist update is already running. The new duration will apply on the next run.");
     const profiles = { ...saved.stationProfiles };
     const raise = (profile?: UserSettings["tv"]) => tvProfileSchema.parse({
-      ...profile, sessionMinutes: Math.min(720, (profile?.sessionMinutes ?? defaultSessionMinutes) + 180)
+      ...profile, sessionMinutes: 240, maxPerTopic: 3, durationOrder: true
     });
     const tv = raise(saved.tv);
     profiles.tv = tv;
     for (const key of activeStationKeys(saved)) {
       if (key !== "tv") profiles[key] = raise(profiles[key]);
     }
-    const patch = { tv, tvPreviewHash: tvProfileHash(tv), stationProfiles: profiles, personalLineupDurationRaised: true };
+    const patch = { tv, tvPreviewHash: tvProfileHash(tv), stationProfiles: profiles, personalLineupDurationRaised: true, personalDiscoveryVersion: 1 };
     tx.update(ref, patch);
     return { ...saved, ...patch };
   });
@@ -111,7 +111,7 @@ async function ensurePlaylist(user: UserSettings, key: StationKey) {
   }
   return profile;
 }
-export async function runStations(user: UserSettings, slot: "evening" | "morning", now = new Date(), options: { trigger?: "scheduled" | "kickoff"; onlyTv?: boolean; replaceToday?: boolean; retryMorning?: boolean; lineupUpgrade?: boolean; lineupRetry?: true | "popculture" } = {}) {
+export async function runStations(user: UserSettings, slot: "evening" | "morning", now = new Date(), options: { trigger?: "scheduled" | "kickoff"; onlyTv?: boolean; replaceToday?: boolean; refreshVersion?: string; retryMorning?: boolean; lineupUpgrade?: boolean; lineupRetry?: true | "popculture" } = {}) {
   if (user.storageMigrating) return [];
   const legacyAppend = options.lineupUpgrade || options.lineupRetry;
   user = legacyAppend ? await upgradePersonalLineup(user) : await raisePersonalLineupDuration(user);
@@ -141,7 +141,7 @@ export async function runStations(user: UserSettings, slot: "evening" | "morning
     const { key, date } = job;
     const dateKey = nairobiDate.format(date).replaceAll("/", "-");
     const normalClaim = ref.collection("stationRuns").doc(`${dateKey}--${job.slot}--${key}`);
-    const replacementClaim = ref.collection("stationRuns").doc(normalClaim.id + "--replacement");
+    const replacementClaim = ref.collection("stationRuns").doc(normalClaim.id + (options.refreshVersion ? `--${options.refreshVersion}` : "") + "--replacement");
     const retryingReplacement = personalDaily && !legacyAppend && !options.replaceToday && (await replacementClaim.get()).exists;
     if (options.retryMorning && job.slot === "evening" && !retryingReplacement) continue;
     const upgrade = ref.collection("stationRuns").doc(`tv-lineup-v1--${key}`);
@@ -193,3 +193,4 @@ export async function runStations(user: UserSettings, slot: "evening" | "morning
   }
   return summaries;
 }
+

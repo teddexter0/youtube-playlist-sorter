@@ -12,7 +12,7 @@ export type CandidateOrigin = { topic: string; discovery: boolean; subscribed?: 
 async function channelUploads(yt: youtube_v3.Youtube, channelId: string, uploads: string | null, label: string, warnings: string[]) {
   if (uploads) {
     const playlistWarnings: string[] = [];
-    const items = await readOptionalPlaylist(yt, uploads, 30, playlistWarnings, label);
+    const items = await readOptionalPlaylist(yt, uploads, 50, playlistWarnings, label);
     if (!playlistWarnings.length && items.length) return items;
   }
 
@@ -33,7 +33,7 @@ export async function stationSources(user: UserSettings, profile: TvProfile, cur
   const selectedStudios = new Set((profile.studioHandles ?? []).map(channelSourceKey));
   const networks = new Set(usTvNetworks.map(source => channelSourceKey(source.handle)));
   const comparableCreators = tvDiscoveryCreators.map((_, i) => tvDiscoveryCreators[(Math.floor(cursor / 2) + i) % tvDiscoveryCreators.length]).slice(0, 5);
-  const specialist = profile.stationMode === "popculture" ? popCulturePublishers : profile.stationMode === "lifeskills" ? lifeSkillsPublishers :
+  const specialist = profile.stationMode === "popculture" ? popCulturePublishers : profile.stationMode === "lifeskills" ? Array.from({ length: Math.min(12, lifeSkillsPublishers.length) }, (_, i) => lifeSkillsPublishers[(cursor + i) % lifeSkillsPublishers.length]) :
     profile.strictComfort && profile.mandatoryDaily ? [...tvFavoriteCreators, ...comparableCreators] : [];
   const newCreators = new Set(comparableCreators.map(channelSourceKey));
   const handles = new Map([...(profile.preferredHandles ?? []), ...(profile.studioHandles ?? []), ...specialist].map(handle => [channelSourceKey(handle), handle]));
@@ -67,7 +67,7 @@ export async function stationSources(user: UserSettings, profile: TvProfile, cur
           .slice(0, 2).map(item => ({ id: item.id!, title: item.snippet?.title ?? "" }));
         await cache.set({ productionPlaylists: playlists, playlistsAt: Date.now(), previewPlaylistVersion: 2 }, { merge: true });
       }
-      for (const playlist of playlists) for (const item of await readOptionalPlaylist(yt, playlist.id, 12, warnings, `${cached.title}: ${playlist.title}`)) {
+      for (const playlist of playlists) for (const item of await readOptionalPlaylist(yt, playlist.id, 25, warnings, `${cached.title}: ${playlist.title}`)) {
         const id = item.contentDetails?.videoId;
         const title = item.snippet?.title ?? "";
         if (id && item.snippet?.videoOwnerChannelId === cached.id && (previewTitle.test(title) || tvClipTitle.test(title))) origins.set(id, { topic: `${cached.title}: ${playlist.title}`, discovery: false, officialTrailer: previewTitle.test(title), officialNetwork: networks.has(key), officialChannelId: cached.id });
@@ -124,3 +124,4 @@ export async function stationSources(user: UserSettings, profile: TvProfile, cur
   }
   return { origins, warnings };
 }
+
