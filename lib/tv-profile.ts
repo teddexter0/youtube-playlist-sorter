@@ -129,6 +129,9 @@ export function isLocalNews(video: TvCandidate) {
     /\b(kenya(?:n)?|nairobi|mombasa|kisumu|ruto|state house)\b/i.test(video.title) &&
     /\b(news|headlines|bulletin|breaking|briefing|press conference|parliament|protests?|elections?|government)\b/i.test(video.title);
 }
+export function isDistressingNews(video: TvCandidate) {
+  return (isLocalNews(video) || categoryForVideo(video) === "news") && /\b(kill(?:ed|s|ing)?|murder(?:ed|s)?|rape|raped|sexual assault|fatal|massacre|shooting|child abuse|terror attack|dies|dead|death)\b/i.test(video.title);
+}
 function creatorPriority(video: TvCandidate) {
   if (favoriteCreators.has(video.channelId)) return 2;
   return discoveryCreators.has(video.channelId) || tvDiscoveryCreators.some(handle =>
@@ -283,13 +286,14 @@ export function passesMetadataFilter(video: TvCandidate, profile: TvProfile, now
     !(profile.stationMode === "tv" && creatorPriority(video))) return false;
   const age = now - Date.parse(video.publishedAt);
   if (profile.stationMode === "popculture") {
-    const feature = video.durationSeconds >= 6 * 60 && /\b(interviews?|roundtables?|cast reunion|career retrospective|behind the scenes|red carpet special|career timeline|looks back)\b/i.test(video.title) &&
+    const feature = video.durationSeconds >= 6 * 60 && /\b(interviews?|roundtables?|cast reunion|career retrospective|behind the scenes|red carpet special|career timeline|looks back|couture|craftsmanship|atelier|design process|fashion history|how .+ (?:is |are )?made)\b/i.test(video.title) &&
       !/\b(breaking news|gossip|weekly recap|this week)\b/i.test(video.title);
     if (!Number.isFinite(age) || age > (feature ? 365 : specialistClip ? 30 : 14) * 86400000) return false;
   }
   if (profile.stationMode === "faith" && (!Number.isFinite(age) || age > 180 * 86400000)) return false;
   if (profile.strictComfort && /\b(occult(?:ic|ism)?|demons?|demonic|satan(?:ic)?|witchcraft|sorcery|gothic|dark fantasy|horror|conjuring|annabelle|exorcist|erotic|sexual|sex scene|raunchy|striptease|culture war|political rant|anti.woke rant)\b/i.test(`${video.title} ${video.channelTitle} ${video.description.slice(0, 400)}`)) return false;
   if (profile.strictComfort && profile.stationMode === "tv") {
+    if (isDistressingNews(video)) return false;
     const headline = `${video.title} ${video.channelTitle}`;
     const synopsis = `${headline} ${video.description.slice(0, 1200)}`;
     if (/\b(sexy|lingerie|bikini haul|strip club|nudity|uncensored|explicit lyrics|strong language|profanity|red band|tv.ma|f[\W_]*[u*][\W_]*[c*][\W_]*k\w*|sh[i*]t\w*|bullshit|bitch\w*|motherf\w*|asshole\w*|true crime|gore|graphic violence|bodycam)\b/i.test(synopsis)) return false;

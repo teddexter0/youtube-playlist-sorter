@@ -76,3 +76,22 @@ test('different sports receive separate topic budgets, with a three-video ceilin
  assert.equal(mix.length, 9);
  for (const title of new Set(pool.map(v => v.title))) assert.equal(mix.filter(v => v.title === title).length, 3);
 });
+
+test('everyday instructions can introduce a skill outside the named domain catalogue', () => {
+ const p = tvProfileSchema.parse({stationMode: 'lifeskills', lightViewing: false});
+ for (const title of ['How to tie a tie', "What to do if you are locked out", 'Common mistakes when using an escalator']) assert.equal(passesMetadataFilter(video(title), p, now), true, title);
+ for (const title of ['How to win at Minecraft', 'How to manifest instant wealth']) assert.equal(passesMetadataFilter(video(title), p, now), false, title);
+});
+
+test('comfort TV excludes distressing news while allowing controlled engineering experiments', () => {
+ const p = tvProfileSchema.parse({strictComfort: true});
+ assert.equal(passesMetadataFilter(video('Truck kills 10-year-old boy', 0, {channelTitle: 'NTV Kenya', durationSeconds: 300}), p, now), false);
+ assert.equal(passesMetadataFilter(video('Kenya headlines: a new public park opens', 0, {channelTitle: 'NTV Kenya', durationSeconds: 300}), p, now), true);
+ assert.equal(passesMetadataFilter(video('Crashing a test car in a controlled experiment'), p, now), true);
+});
+
+test('pop culture craftsmanship features can be evergreen without admitting stale gossip', () => {
+ const p = tvProfileSchema.parse({stationMode: 'popculture', lightViewing: false});
+ assert.equal(passesMetadataFilter(video('Couture craftsmanship: How a jacket is made', 0, {publishedAt: '2026-03-01'}), p, now), true);
+ assert.equal(passesMetadataFilter(video('Breaking celebrity news this week', 0, {publishedAt: '2026-03-01'}), p, now), false);
+});

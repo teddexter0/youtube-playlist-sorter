@@ -233,7 +233,7 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     if (!videos.length) warnings.push(refresh?.retiring.length && !existingItems.length
       ? "No suitable replacement picks were found. Your current playlist is still in place."
       : "No new picks fit this mix. Check your topics, seen videos and duration limits.");
-    const selectedSeconds = deliveredSeconds + videos.reduce((total, video) => total + video.durationSeconds, 0);
+    const selectedSeconds = deliveredSeconds + (appendBatch ? 0 : options.previousAppendSeconds ?? 0) + videos.reduce((total, video) => total + video.durationSeconds, 0);
     if (selectedSeconds < profile.sessionMinutes * 60 * 0.9) warnings.push(`This search found ${Math.round(selectedSeconds / 60)} of the requested ${profile.sessionMinutes} minutes within your source, topic and seen-video rules.`);
     const results: TvRun["videos"] = [];
     if (refresh?.token && !refresh.started && videos.length) await beginStationRefresh(user.userId, key, refresh.token, refresh.retiring);

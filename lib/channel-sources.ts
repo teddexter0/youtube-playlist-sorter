@@ -30,7 +30,7 @@ const channelSources = [
   { id: "UCia2_wzvSZrQBzbopXT1Fcg", handles: ["dreamworks", "dreamworksanimationstudio"] }
 ];
 
-export const popCulturePublishers = ["ENews", "People", "EntertainmentTonight", "AccessHollywood", "HollywoodReporter", "VanityFair"] as const;
+export const popCulturePublishers = ["ENews", "People", "EntertainmentTonight", "AccessHollywood", "HollywoodReporter", "VanityFair", "Vogue", "GQ", "BritishVogue", "Allure", "ArchitecturalDigest", "Billboard"] as const;
 export const lifeSkillsPublishers = ["RedCross", "MayoClinic", "ClevelandClinic", "TEDEd", "TED", "SciShow", "AsapSCIENCE", "Sprouts", "TheSchoolOfLifeTV", "BrightSideOfficial", "AliAbdaal", "TamKaur", "DadhowdoI", "TheFinancialDiet", "HowToADHD", "NHS", "StJohnAmbulance", "CleanMySpace", "DadAdviceFromBo"] as const;
 export const tvFavoriteCreators = ["CleoAbram", "MarkRober", "DudePerfect"] as const;
 export const tvDiscoveryCreators = ["SmarterEveryDay", "TheSlowMoGuys", "StuffMadeHere", "SimoneGiertz", "TomScottGo", "Tested", "JetLagTheGame", "HowRidiculous", "TopGear", "Discovery", "NatGeo", "BBCEarth", "SharkTankGlobal", "AGT", "TheXFactorUK", "Vogue", "YesTheory", "KaraandNate", "DrewBinsky", "PracticalEngineering", "Veritasium", "RealEngineering"] as const;

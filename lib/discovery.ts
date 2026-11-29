@@ -84,7 +84,7 @@ export function mixTopic(video: TvCandidate, profile: TvProfile, lane: string): 
       ["american-football", /\bnfl\b|super bowl|american football/i], ["swimming", /swimming/i]
     ] as [string, RegExp][]) if (pattern.test(text)) return `sports:${sport}`;
   }
-  if (lane === "technology" && /car|automotive|top gear|cybertruck|supercar/i.test(video.title)) return "automotive";
+  if (lane === "technology" && /\b(cars?|automotive|top gear|cybertruck|supercars?)\b/i.test(video.title)) return "automotive";
   if (/how it.s made|factory|manufacturing|production line/i.test(video.title)) return "manufacturing";
   return lane;
 }

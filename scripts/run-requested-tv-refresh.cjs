@@ -30,6 +30,43 @@ async function run() {
   if (!user.encryptedRefreshToken || user.storageMigrating || !activeStationKeys(user).includes("tv")) {
     console.log("Requested TV refresh: account unavailable for TV."); return;
   }
+  if (process.argv[3] === "discovery-top-up") {
+    const { tvProfileSchema } = require("../lib/tv-profile.ts");
+    // Extended features and craftsmanship belong in the Pop Culture station.
+    // Apply this owner-requested repair once, preserving later user edits.
+    if (!user.personalPopDiscoveryVersion) {
+      const profile = tvProfileSchema.parse({ ...user.stationProfiles?.popculture, lightViewing: false, maxVideoMinutes: 60,
+        favoriteCelebrities: user.stationProfiles?.popculture?.favoriteCelebrities?.length ? user.stationProfiles.popculture.favoriteCelebrities : user.tv?.favoriteCelebrities ?? [] });
+      await ref.update({ "stationProfiles.popculture": profile, personalPopDiscoveryVersion: 1 });
+      user = (await ref.get()).data();
+    }
+    const { listPlaylistItems, getVideos, youtubeForUser } = require("../lib/google.ts");
+    const { parseIsoDurationSeconds } = require("../lib/playlist.ts");
+    const { runTvForUser } = require("../lib/tv.ts");
+    const { isDistressingNews } = require("../lib/tv-profile.ts");
+    const yt = youtubeForUser(user);
+    for (const station of ["tv", "childhood", "popculture"]) {
+      if (!activeStationKeys(user).includes(station)) continue;
+      const profile = station === "tv" ? user.tv : user.stationProfiles?.[station];
+      if (!profile?.playlistId) continue;
+      for (let attempt = 0; attempt < (station === "tv" ? 1 : 3); attempt++) {
+        const current = (await ref.get()).data();
+        const queue = await listPlaylistItems(yt, profile.playlistId, 500, true);
+        let videos = await getVideos(yt, queue.map(item => item.contentDetails?.videoId).filter(Boolean));
+        if (station === "tv" && profile.strictComfort) {
+          const distressing = new Set(videos.filter(video => isDistressingNews({ title: video.snippet?.title ?? "", description: video.snippet?.description ?? "", channelId: video.snippet?.channelId ?? "", channelTitle: video.snippet?.channelTitle ?? "", topic: "" })).map(video => video.id));
+          for (const item of queue) if (distressing.has(item.contentDetails?.videoId)) await yt.playlistItems.delete({ id: item.id });
+          videos = videos.filter(video => !distressing.has(video.id));
+        }
+        const seconds = videos.reduce((sum, video) => sum + parseIsoDurationSeconds(video.contentDetails?.duration), 0);
+        if (seconds >= profile.sessionMinutes * 60 - 60) break;
+        const result = await runTvForUser({ ...current, tv: profile }, "live", { manual: true, stationKey: station, appendLimit: 60, previousAppendSeconds: seconds });
+        console.log("Requested duration top-up:", JSON.stringify({ station, beforeSeconds: seconds, added: result.videos.length, addedSeconds: result.videos.reduce((sum, video) => sum + video.durationSeconds, 0), warnings: result.warnings }));
+        if (!result.videos.length && station === "tv") break;
+      }
+    }
+    return;
+  }
   if (["append-lineup", "append-lineup-retry", "append-popculture"].includes(process.argv[3])) {
     const mode = process.argv[3];
     const options = mode === "append-lineup" ? { lineupUpgrade: true } : { lineupRetry: mode === "append-popculture" ? "popculture" : true };
@@ -85,7 +122,7 @@ async function run() {
         topics[topic] = (topics[topic] ?? 0) + 1;
       }
       return { station, shortestFirst: durations.every((seconds, i) => i === 0 || seconds >= durations[i-1]), channels: new Set(videos.map(video => video.snippet?.channelId)).size, topics, count: queue.length, oldEntries: queue.filter(item => old.has(item.id)).length, phase: marker?.phase,
-        targetMinutes: profile?.sessionMinutes, seconds: videos.reduce((sum, v) => sum + parseIsoDurationSeconds(v.contentDetails?.duration), 0),
+        filters: { lightViewing: profile?.lightViewing, maxVideoMinutes: profile?.maxVideoMinutes, aiEnabled: profile?.aiEnabled }, targetMinutes: profile?.sessionMinutes, seconds: videos.reduce((sum, v) => sum + parseIsoDurationSeconds(v.contentDetails?.duration), 0),
         highlights: queue.slice(0, 4).map(item => [item.snippet?.title, item.snippet?.videoOwnerChannelTitle]) };
     }));
     console.log("Verified lineup:", JSON.stringify({ automatic: user.stationAutopilot, runs: status }));

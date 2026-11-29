@@ -30,7 +30,7 @@ const practicalTopics = {
 const evidenceFormat = /\b(science|evidence|research|experiment|biology|neuroscience|how (?:to|does|do|your|we)|why|guide|tutorial|explained|what happens|advice|skills|tips|technique|demonstration|practical|training|basics|checklist)\b/i;
 const lifeSkillsBlocked = /\b(therapy|therapist|psychotherapy|counsel(?:l)?ing|trauma healing|yoga|ayurveda|chakras?|reiki|spiritual(?:ity)?|religion|religious|sermons?|prayers?|scripture|bible|quran|worship|faith healing|manifest(?:ing|ation|ed|s)?|law of attraction|law of assumption|affirmations?|subliminals?|astrology|horoscopes?|energy healing|robert greene|48 laws of power|miracle cure|detox cure)\b/i;
 const generalScience = /\b(science|biology|physics|chemistry|neuroscience|anatomy|human body|brain|experiments?|scientists?|what happens|how (?:it|your|the .+?) works)\b/i;
-const popCultureTopics = /\b(celebrity|celebrities|pop culture|entertainment news|red carpet|met gala|fashion|awards|oscars?|emmys?|grammys?|golden globes?|movie cast|cast interview|cast reunion|actors? roundtables?)\b/i;
+const popCultureTopics = /\b(celebrity|celebrities|pop culture|entertainment news|red carpet|met gala|fashion|couture|runway|wardrobe|atelier|clothing|designers?|awards|oscars?|emmys?|grammys?|golden globes?|movie cast|cast interview|cast reunion|actors? roundtables?)\b/i;
 export type StationKey = keyof typeof stationNames;
 const stationPublishers = {
   popculture: new Set<string>(popCulturePublishers.map(channelSourceKey)),
@@ -57,6 +57,9 @@ function fitsLifeSkills(video: TvCandidate) {
   const practical = Object.values(practicalTopics).some(pattern => pattern.test(video.title));
   const topic = lifeSkillsTopic(video);
   if (practical && (publisher || evidenceFormat.test(video.title) || topic === "safety")) return true;
+  const everydayInstruction = /\b(how to|what to do (?:when|if)|what you should know|everyday mistakes|common mistakes|things (?:everyone|you) should know)\b/i.test(video.title) &&
+    !/\b(gaming|gameplay|minecraft|fortnite|pranks?|viral challenge|movie recap|music video|magic trick|weapon|explosive)\b/i.test(headline);
+  if (everydayInstruction) return true;
   return (publisher || evidenceFormat.test(video.title)) && generalScience.test(video.title) && !/\b(quiz|riddles?|trivia test|personality test)\b/i.test(video.title);
 }
 export function activeStationKeys(user: import("./config").UserSettings): StationKey[] {
