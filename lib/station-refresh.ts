@@ -1,6 +1,8 @@
 import crypto from "crypto";
 import { adminDb } from "./firebase";
-import { youtubeForUser, listPlaylistItems } from "./google";
+import { youtubeForUser, listPlaylistItems, getVideos } from "./google";
+import { orderExistingQueue } from "./playlist-order";
+import { tvErrorDetails } from "./tv-error";
 import type { StationKey } from "./station-rules";
 import { rememberSeen } from "./station-history";
 export type Playback = { seconds?: number; completed?: boolean };
@@ -20,7 +22,7 @@ async function confirmQueue(yt: ReturnType<typeof youtubeForUser>, playlistId: s
     const visible = new Set(videoIds(snapshot.filter(item => !oldIds.has(item.id))));
     const missing = expected.filter(id => !visible.has(id)).length;
     const remaining = snapshot.filter(item => oldIds.has(item.id)).length;
-    if (!missing && visible.size === count && (!exact || (remaining === 0 && snapshot.length === count))) return;
+    if (!missing && visible.size === count && (!exact || (remaining === 0 && snapshot.length === count))) return snapshot;
     detail = `expected ${count}, visible ${visible.size}, missing ${missing}, old entries ${remaining}`;
   }
   throw new Error(`YouTube has not confirmed the replacement queue yet (${detail}).`);
@@ -80,7 +82,7 @@ export async function beginStationRefresh(userId: string, key: StationKey, token
   const ref = adminDb().collection("users").doc(userId).collection("stationRefresh").doc(key);
   await ref.set({ cycleId: token, phase: "filling", at: Date.now(), retiring: retiring.flatMap(item => item.id ? [item.id] : []) });
 }
-export async function finishStationRefresh(userId: string, key: StationKey, token: string, yt: ReturnType<typeof youtubeForUser>, retiring: Queue, confirmation?: { playlistId: string; ids: string[]; replacement: Replacement }) {
+export async function finishStationRefresh(userId: string, key: StationKey, token: string, yt: ReturnType<typeof youtubeForUser>, retiring: Queue, confirmation?: { playlistId: string; ids: string[]; replacement: Replacement; durationOrder?: boolean }) {
   const ref = adminDb().collection("users").doc(userId).collection("stationRefresh").doc(key);
   if (confirmation) {
     await confirmQueue(yt, confirmation.playlistId, confirmation.ids, retiring, confirmation.replacement.count, false);
@@ -95,8 +97,20 @@ export async function finishStationRefresh(userId: string, key: StationKey, toke
       if (status !== 404) throw error;
     }
   }
-  if (confirmation) await confirmQueue(yt, confirmation.playlistId, confirmation.ids, retiring, confirmation.replacement.count, true);
+  let orderWarning: string | undefined;
+  if (confirmation) {
+    const confirmed = await confirmQueue(yt, confirmation.playlistId, confirmation.ids, retiring, confirmation.replacement.count, true);
+    if (confirmation.durationOrder && confirmed.length > 1) {
+      try {
+        await orderExistingQueue(yt, confirmation.playlistId, confirmed, await getVideos(yt, confirmation.ids));
+      } catch (error) {
+        if (tvErrorDetails(error).code !== "MANUAL_SORT_REQUIRED") throw error;
+        orderWarning = "YouTube requires manual playlist sorting to apply shortest-first order.";
+      }
+    }
+  }
   await adminDb().runTransaction(async tx => {
     if ((await tx.get(ref)).data()?.cycleId === token) tx.set(ref, { cycleId: token, phase: "complete", at: Date.now(), ...(confirmation ? { replacement: confirmation.replacement } : {}) });
   });
+  return orderWarning;
 }

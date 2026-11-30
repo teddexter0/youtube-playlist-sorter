@@ -336,7 +336,7 @@ export function passesMetadataFilter(video: TvCandidate, profile: TvProfile, now
     const matchReport = /\b(highlights?|goals?|recaps?|ucl today|best bits|post.match|matchday|top 10)\b/i.test(video.title);
     if (["football", "sports"].includes(lane) && matchReport && age > 7 * 86400000 &&
       !(lane === "football" && profile.allowClassicFootball && /\b201\d\b|\b2020\b/.test(video.title) && video.score >= 0.8)) return false;
-    if (lane === "trailers" && Date.parse(video.publishedAt) < now - 30 * 86400000) return false;
+    if (lane === "trailers" && age > (cable && verifiedPreview ? 75 : 30) * 86400000) return false;
     if (profile.mandatoryDaily && lane === "trailers" && !video.officialTrailer) return false;
     if (profile.strictComfort && lane === "awards" && !/\b(recap|roundup|round.up|highlights|full ceremony|full show|monologue)\b/i.test(video.title)) return false;
   }
@@ -345,7 +345,7 @@ export function passesMetadataFilter(video: TvCandidate, profile: TvProfile, now
   if (profile.monthlyMotorsport && categoryForVideo(video) === "motorsport" && Date.parse(video.publishedAt) < now - 31 * 86400000) return false;
   const minimum = verifiedPreview ? 45 : verifiedClip || programmeClip || specialistClip ? 90 : 120;
   const maximum = profile.strictComfort && profile.stationMode === "tv"
-    ? Math.min(profile.maxVideoMinutes, creatorPriority(video) ? 35 : /documentary|how it.s made|full episode|factory|manufactur|restoration/i.test(video.title) || programmeClip && ["history", "nature", "manufacturing", "travel"].includes(categoryForVideo(video)) ? 40 : 25) : profile.maxVideoMinutes;
+    ? Math.min(profile.maxVideoMinutes, creatorPriority(video) ? 35 : /documentary|how it.s made|full episode|factory|manufactur|restoration/i.test(video.title) || programmeClip && ["history", "nature", "manufacturing", "travel", "football"].includes(categoryForVideo(video)) ? 40 : 25) : profile.maxVideoMinutes;
   return Number.isFinite(video.durationSeconds) && video.durationSeconds >= minimum && video.durationSeconds <= maximum * 60;
 }
 
@@ -407,7 +407,11 @@ export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, exclu
     };
     const boostProgramme = (video: TvCandidate) => {
       const lane = categoryForVideo(video);
-      return Number(cable && (lane === "football" ? !coveredFootball.has(footballCoverage(video)) : cableVariety.has(lane) && !topics.get(lane)));
+      if (!cable) return 0;
+      if (lane === "football") return Number(!coveredFootball.has(footballCoverage(video)));
+      if (!cableVariety.has(lane) || topics.get(lane)) return 0;
+      if (video.channelId === channelSourceKey("CleoAbram")) return 3;
+      return video.cableLane === lane ? 2 : 1;
     };
     const boostCreator = (video: TvCandidate) => compact && coveredCreators.size < 4 && !coveredCreators.has(video.channelId) ? creatorPriority(video) : 0;
     const footballPriority = (video: TvCandidate) => {
@@ -415,6 +419,7 @@ export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, exclu
       const league = footballCoverage(video);
       if (coveredFootball.has(league)) return 0;
       if (league === "CBS panel" && video.cableLane === "football") return 2;
+      if (league === "Other football") return 0.1;
       return 1 / (1 + (recentFootball.get(league) ?? 0));
     };
     const topicCount = (video: TvCandidate) => specificTopics.get(mixTopic(video, profile, categoryForVideo(video))) ?? 0;

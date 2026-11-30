@@ -74,6 +74,7 @@ export async function stationSources(user: UserSettings, profile: TvProfile, cur
     const programme = programmeSources.get(key);
     const studio = selectedStudios.has(key) && publishers.has(key);
     const network = studio && networks.has(key);
+    const programmePublisher = cable ? programme?.network : undefined;
     const collectionPattern = /trailers?|teasers?|promos?|previews?|sneak peeks?|coming soon|new releases?|originals|upcoming/i;
     const networkCollections = /full episodes|best moments|classic clips|throwbacks?|behind the scenes|cast interviews?/i;
     const networkProgramme = /\b(episodes?|scenes?|clip(?:s)?|funniest|showcase)\b/i;
@@ -83,22 +84,24 @@ export async function stationSources(user: UserSettings, profile: TvProfile, cur
       if (!id || !title || (item.snippet?.videoOwnerChannelId && item.snippet.videoOwnerChannelId !== cached.id)) return;
       const preview = previewTitle.test(title);
       const clip = tvClipTitle.test(title) || (cable && network && networkProgramme.test(title));
-      if (studio && !preview && !clip) return;
-      if (programme?.title && !programme.title.test(title) && !collectionTitle) return;
+      const matchesProgramme = Boolean(programme && (!programme.title || programme.title.test(title) || collectionTitle && programme.collections?.test(collectionTitle)));
+      if (studio && !preview && !clip && !matchesProgramme) return;
+      if (!studio && programme && !matchesProgramme) return;
       origins.set(id, {
         topic: collectionTitle ? `${cached.title}: ${collectionTitle}` : cached.title,
         discovery: Boolean(programme?.discovery || newCreators.has(key)),
-        officialTrailer: studio && preview, officialNetwork: network,
-        officialPublisher: studio ? publishers.get(key) : undefined,
-        officialChannelId: studio || programme ? cached.id : undefined,
-        cableLane: programme?.lane, footballCoverage: programme?.football
+        officialTrailer: studio && preview, officialNetwork: network || Boolean(programmePublisher),
+        officialPublisher: studio ? publishers.get(key) : programmePublisher,
+        officialChannelId: studio || matchesProgramme ? cached.id : undefined,
+        cableLane: matchesProgramme ? programme?.lane : undefined, footballCoverage: matchesProgramme ? programme?.football : undefined
       });
     };
     const uploads = await channelUploads(yt, cached.id, cached.uploads, `uploads from @${handle}`, warnings, regionCode, studio || !programme ? 50 : 25);
     uploads.forEach(item => collectItem(item));
     for (const id of programme?.sampleVideos ?? []) {
       if (!origins.has(id)) origins.set(id, {
-        topic: cached.title, discovery: false, officialChannelId: cached.id, cableLane: programme?.lane
+        topic: cached.title, discovery: false, officialChannelId: cached.id, cableLane: programme?.lane,
+        officialPublisher: programmePublisher, officialNetwork: Boolean(programmePublisher)
       });
     }
     if (studio || programme?.collections) {

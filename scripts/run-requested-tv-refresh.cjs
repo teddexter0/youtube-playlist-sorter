@@ -30,12 +30,13 @@ async function run() {
   if (!user.encryptedRefreshToken || user.storageMigrating || !activeStationKeys(user).includes("tv")) {
     console.log("Requested TV refresh: account unavailable for TV."); return;
   }
-  if (process.argv[3] === "cable-lineup") {
+  if (["cable-lineup", "cable-refresh-tv"].includes(process.argv[3])) {
     const { listPlaylistItems, getVideos, youtubeForUser } = require("../lib/google.ts");
     const { parseIsoDurationSeconds } = require("../lib/playlist.ts");
     const { runTvForUser, tvQueueCapacity } = require("../lib/tv.ts");
     const { categoryForVideo } = require("../lib/tv-profile.ts");
     const { footballCoverage } = require("../lib/cable-programming.ts");
+    const { previewTitle } = require("../lib/tv-network-sources.ts");
     const { tvErrorDetails } = require("../lib/tv-error.ts");
     const youtube = youtubeForUser(user);
     const inspect = async playlistId => {
@@ -48,9 +49,28 @@ async function run() {
         count: items.length,
         ids: new Set(ids),
         seconds: ordered.reduce((sum, seconds) => sum + seconds, 0),
-        shortestFirst: ordered.every((seconds, index) => index === 0 || seconds >= ordered[index - 1])
+        shortestFirst: ordered.every((seconds, index) => index === 0 || seconds >= ordered[index - 1]), videos
       };
     };
+    if (process.argv[3] === "cable-refresh-tv") {
+      if (!user.tv?.playlistId || !user.tv.rollingQueue) return;
+      const before = await inspect(user.tv.playlistId);
+      const [result] = await runStations(user, "evening", now, { trigger: "kickoff", onlyTv: true });
+      const after = await inspect(user.tv.playlistId);
+      const confirmed = result?.replacement?.count === after.count && after.shortestFirst;
+      const titles = after.videos.map(video => ({ title: video.snippet?.title ?? "", channelTitle: video.snippet?.channelTitle ?? "",
+        channelId: video.snippet?.channelId ?? "", description: video.snippet?.description ?? "", topic: "" }));
+      console.log("Cable TV refresh:", JSON.stringify({
+        confirmed, code: result?.code, held: result?.held, automatic: Boolean(user.stationAutopilot), before: before.count,
+        size: after.count, minutes: Math.round(after.seconds / 60), shortestFirst: after.shortestFirst,
+        fresh: [...after.ids].filter(id => !before.ids.has(id)).length, trailers: titles.filter(({ title }) => previewTitle.test(title)).length,
+        football: [...new Set(titles.filter(video => categoryForVideo(video) === "football").map(footballCoverage))],
+        coverageWarnings: result?.warnings?.filter(warning => /eligible unseen|Mix limits|quota|sort/i.test(warning)),
+        samples: titles.filter(video => ["history", "manufacturing", "talent", "nostalgia", "nature", "celebrity", "travel", "food"].includes(categoryForVideo(video)) ||
+          /cleo abram|golazo/i.test(video.channelTitle)).slice(0, 12).map(({ title, channelTitle }) => [title, channelTitle])
+      }));
+      return;
+    }
     for (const station of ["tv", "childhood", "popculture", "lifeskills"]) {
       const current = (await ref.get()).data();
       if (!activeStationKeys(current).includes(station)) continue;

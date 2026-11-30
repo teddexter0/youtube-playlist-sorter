@@ -72,10 +72,10 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     const existingItems = mode === "dry-run" && options.previewReplacement ? [] : refresh?.items ?? queue;
     if (refresh?.completed) return { videos: [], candidateCount: 0, mode, warnings: [], replacement: refresh.completed };
     if (refresh?.pending) {
-      await finishStationRefresh(user.userId, key, refresh.token, youtube, refresh.retiring, {
-        playlistId: profile.playlistId, ids: refresh.expected ?? [], replacement: refresh.pending
+      const warning = await finishStationRefresh(user.userId, key, refresh.token, youtube, refresh.retiring, {
+        playlistId: profile.playlistId, ids: refresh.expected ?? [], replacement: refresh.pending, durationOrder: profile.durationOrder
       });
-      return { videos: [], candidateCount: 0, mode, warnings: [], replacement: refresh.pending };
+      return { videos: [], candidateCount: 0, mode, warnings: warning ? [warning] : [], replacement: refresh.pending };
     }
     if (existingItems.length >= capacity && !refresh?.started) {
       if (mode === "dry-run") await ref.update({ tvPreviewHash: tvProfileHash(profile) });
@@ -172,9 +172,9 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     const raw = await getVideos(youtube, Array.from(origins.keys()).filter((id) => !excluded.has(id)), profile.stationMode !== "childhood", cable);
     let candidates: TvCandidate[] = raw.flatMap((video) => {
       if (!video.id || !video.snippet || video.snippet.liveBroadcastContent !== "none" || video.contentDetails?.contentRating?.ytRating === "ytAgeRestricted") return [];
-      if (!playableInRegion(video, region, cable)) return [];
       const origin = origins.get(video.id);
       const official = Boolean(origin?.officialChannelId && origin.officialChannelId === video.snippet.channelId);
+      if (!playableInRegion(video, region, cable && !official)) return [];
       const rating = video.contentDetails?.contentRating;
       const candidate: TvCandidate = {
         videoId: video.id, title: video.snippet.title ?? "", description: video.snippet.description ?? "",
@@ -326,7 +326,10 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     if (refresh?.token && (videos.length || (refresh.started && existingItems.length))) {
       const finished = [...queuedCandidates, ...videos];
       replacement = { count: finished.length, seconds: finished.reduce((sum, video) => sum + video.durationSeconds, 0), highlights: finished.slice(0, 3).map(video => video.title) };
-      await finishStationRefresh(user.userId, key, refresh.token, youtube, refresh.retiring, { playlistId: profile.playlistId, ids: finished.map(video => video.videoId), replacement });
+      const warning = await finishStationRefresh(user.userId, key, refresh.token, youtube, refresh.retiring, {
+        playlistId: profile.playlistId, ids: finished.map(video => video.videoId), replacement, durationOrder: orderByDuration
+      });
+      if (warning) warnings.push(warning);
     }
     let appended: TvRun["appended"];
     if (appendBatch) {

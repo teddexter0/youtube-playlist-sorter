@@ -2,7 +2,10 @@ import { getVideos, listPlaylistItems, youtubeForUser } from "./google";
 import { parseIsoDurationSeconds } from "./playlist";
 export async function orderExistingQueue(yt: ReturnType<typeof youtubeForUser>, playlistId: string, items: Awaited<ReturnType<typeof listPlaylistItems>>, raw: Awaited<ReturnType<typeof getVideos>>) {
   const durations = new Map(raw.map((v) => [v.id, parseIsoDurationSeconds(v.contentDetails?.duration)]));
-  const order = items.filter((item) => item.id && item.contentDetails?.videoId).map((item) => ({ id: item.id!, videoId: item.contentDetails!.videoId!, seconds: durations.get(item.contentDetails!.videoId!) ?? Number.MAX_SAFE_INTEGER }));
+  const order = items.flatMap(item => {
+    const videoId = item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId;
+    return item.id && videoId ? [{ id: item.id, videoId, seconds: durations.get(videoId) ?? Number.MAX_SAFE_INTEGER }] : [];
+  });
   const sorted = [...order].sort((a, b) => a.seconds - b.seconds);
   for (let i = 0; i < sorted.length; i++) {
     const current = order.findIndex((v) => v.id === sorted[i].id);

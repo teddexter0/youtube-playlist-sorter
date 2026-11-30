@@ -6,7 +6,7 @@ export const usTvNetworks = [
   { name: "The CW", handle: "TheCW", id: "UCPWQWav6BpPvtanCtloXkiw" },
   { name: "FX", handle: "FXNetworks", id: "UC2dIDJBf9W88PxGm-uHZPaQ" },
   { name: "PBS", handle: "PBS", id: "UCgyeJxD05YnoDquRMNBfBqw" },
-  { name: "TBS", handle: "TBS" },
+  { name: "TBS", handle: "TBS", id: "UCgCudMsK-kxYxB2RgiS3bzQ" },
   { name: "TNT", handle: "TNT", id: "UC1DZpQ2DDExws9Zvl7UcSkg" },
   { name: "USA Network", handle: "USANetwork", id: "UCelOndCT8F0OmX1Hsph5vnQ" },
   { name: "Comedy Central", handle: "ComedyCentral", id: "UCUsN5ZwHx2kILm84-jPDeXw" },

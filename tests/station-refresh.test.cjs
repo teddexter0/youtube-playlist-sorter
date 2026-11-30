@@ -8,7 +8,7 @@ const original=Module._load;
 Module._load=function(request,parent,...rest){
  if(parent?.filename===path.resolve(__dirname,'../lib/station-refresh.ts')){
   if(request==='./firebase')return{adminDb:()=>db};
-  if(request==='./google')return{listPlaylistItems:async yt=>yt.readQueue()};
+  if(request==='./google')return{listPlaylistItems:async yt=>yt.readQueue(),getVideos:async(yt,ids)=>yt.getVideos(ids)};
   if(request==='./station-history')return{rememberSeen:async(user,ids,source)=>ids.forEach(id=>data.set('users/'+user+'/watched/'+id,{source}))};
  }
  return original.call(this,request,parent,...rest);
@@ -157,4 +157,30 @@ test('an older replacement without recorded IDs resumes from the actual partial 
  assert.equal(retry.pending,undefined);
  assert.deepEqual(retry.items,[replacement]);
  assert.deepEqual(retry.retiring,items);
+});
+
+test('a verified replacement is sorted by duration even when a resumed batch arrived out of order', async () => {
+ data.clear();
+ const long = {id: 'long-item', contentDetails: {videoId: 'long'}};
+ const short = {id: 'short-item', snippet: {resourceId: {videoId: 'short'}}};
+ const queue = [...items, long, short];
+ await beginStationRefresh('alice', 'tv', 'day1', items);
+ const markers = [];
+ const youtube = {
+  readQueue: async () => [...queue],
+  getVideos: async () => [{id: 'long', contentDetails: {duration: 'PT10M'}}, {id: 'short', contentDetails: {duration: 'PT3M'}}],
+  playlistItems: {
+   delete: async ({id}) => queue.splice(queue.findIndex(item => item.id === id), 1),
+   update: async ({requestBody}) => {
+    markers.push(data.get('users/alice/stationRefresh/tv').phase);
+    queue.splice(requestBody.snippet.position, 0, ...queue.splice(queue.findIndex(item => item.id === requestBody.id), 1));
+   }
+  }
+ };
+ await finishStationRefresh('alice', 'tv', 'day1', youtube, items, {
+  playlistId: 'TV', ids: ['long', 'short'], replacement: {count: 2, seconds: 780, highlights: []}, durationOrder: true
+ });
+ assert.deepEqual(queue.map(item => item.id), ['short-item', 'long-item']);
+ assert.deepEqual(markers, ['retiring']);
+ assert.equal(data.get('users/alice/stationRefresh/tv').phase, 'complete');
 });

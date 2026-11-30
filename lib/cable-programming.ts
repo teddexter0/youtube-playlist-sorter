@@ -12,6 +12,7 @@ type CableSource = {
   title?: RegExp;
   collections?: RegExp;
   football?: string;
+  network?: string;
   discovery?: boolean;
   sampleVideos?: readonly string[];
 };
@@ -38,7 +39,7 @@ export const cableSources: readonly CableSource[] = [
   { handle: "Discovery", lane: "manufacturing", title: /how it.s made|how .+ (?:is|are) made|factory|manufactur|assembly line/i, collections: /how it.s made|how do they do it/i },
   { handle: "Insider", lane: "manufacturing", title: /how .+ (?:is|are) made|still standing|factory|manufactur|so expensive/i, discovery: true },
   { handle: "CleoAbram", id: "UC415bOPUcGSamy543abLmRA", lane: "technology", collections: /huge if true/i },
-  { handle: "AGT", id: "UCT2X19JJaJGUN7mrYuImANQ", lane: "talent", collections: /golden buzzer|best auditions|performances/i },
+  { handle: "AGT", id: "UCT2X19JJaJGUN7mrYuImANQ", lane: "talent", network: "NBC", collections: /golden buzzer|best auditions|performances/i },
   { handle: "BGT", id: "UCUtZaxDF3hD5VK4xRYFBePQ", lane: "talent", collections: /golden buzzer|best auditions|performances/i },
   { handle: "GotTalentGlobal", id: "UCe_Fx4EZAgKjDz0aQ_Y7hSA", lane: "talent", discovery: true },
   { handle: "LexieLimitless", id: "UCWoEpiHaC7LOQhaHFT8Rx7A", lane: "travel" },
@@ -48,17 +49,21 @@ export const cableSources: readonly CableSource[] = [
   { handle: "ImperialWarMuseums", id: "UC3uAjWoLZ4bSi6qI9SjALxA", lane: "history", collections: /world war|cold war|archives?/i },
   { handle: "BritishPathe", id: "UCGp4u0WHLsK8OAxnvwiTyhA", lane: "history", title: archiveHistory, collections: /world war|cold war/i, sampleVideos: ["jtjSxVFWBdw"] },
   { handle: "TheColdWarTV", id: "UCCGvq-qmjFmmMD4e-PLQqGg", lane: "history", discovery: true },
+  { handle: "AmericanExperiencePBS", id: "UC5zrlRzhT_cFI9zT6uQSijg", lane: "history", network: "PBS", title: archiveHistory, collections: /world war|cold war/i },
+  { handle: "History", id: "UC9MAhZQQd9egwWCxrwSIsJQ", lane: "history", network: "HISTORY", title: archiveHistory, sampleVideos: ["XSRMJtC2124"] },
   { handle: "SharkTankGlobal", id: "UCREgA-BmOocJ9Is_bZV6aJQ", lane: "reality", collections: /inventions?|products?|pitches/i },
   { handle: "Ridiculousness", id: "UC5hk6O61heulo6Ld-ZNP6WA", lane: "comedy", title: /best moments|funny (?:animals|pets)|unexpected|wholesome|best of|compilation/i },
-  { handle: "RoadshowPBS", id: "UCdnJJ2_mzqHwKIX_SmCVHTA", lane: "reality", title: /appraisal|roadshow|find|heirloom/i, discovery: true },
+  { handle: "RoadshowPBS", id: "UCdnJJ2_mzqHwKIX_SmCVHTA", lane: "reality", network: "PBS", title: /appraisal|roadshow|find|heirloom/i, discovery: true },
   { handle: "GordonRamsay", id: "UCIEv3lZ_tNXHzL3ox-_uUGQ", lane: "food", title: cookingClips, collections: /recipes?|cooking|ramsay in 10/i },
+  { handle: "MasterChefOnFOX", id: "UC-kIKjS3gUFvsi4YoxveiWA", lane: "food", network: "FOX", title: cookingClips },
   { handle: "MasterChefWorld", lane: "food", title: cookingClips, discovery: true },
-  { handle: "SaturdayNightLive", lane: "comedy", title: /sketch|cold open|monologue|weekend update|^.+ - snl$/i, collections: /classic|cast|sketches|cold opens/i },
-  { handle: "FallonTonight", lane: "celebrity", title: talkShowClips, collections: /games|cast|best moments/i },
+  { handle: "SaturdayNightLive", lane: "comedy", network: "NBC", title: /sketch|cold open|monologue|weekend update|^.+ - snl$/i, collections: /classic|cast|sketches|cold opens/i },
+  { handle: "FallonTonight", lane: "celebrity", network: "NBC", title: talkShowClips, collections: /games|cast|best moments/i },
   { handle: "TheGrahamNortonShowOfficial", lane: "celebrity", title: talkShowClips, collections: /best|cast|compilation/i },
   { handle: "TeamCoco", lane: "celebrity", title: talkShowClips, discovery: true },
   { handle: "ALittleLateWithLillySingh", lane: "celebrity", title: talkShowClips, discovery: true },
   { handle: "FuzzyMemoriesTV", id: "UC-ssAZ6qVu0glgFUIsC8VSA", lane: "commercials", title: /commercial breaks?|commercials compilation|tv ads?/i, collections: /commercial breaks?|television ads?/i },
+  { handle: "Suits", id: "UCxWZgHXx7tV_qXdmgPnsxqw", lane: "nostalgia", network: "USA Network", title: /suits|mike ross|harvey specter/i },
   { handle: "NickRewind", id: "UCOWUNZA1AijnF_uTcEt1GVA", lane: "nostalgia", title: nostalgicClips, collections: /iCarly|Drake|Victorious|Big Time Rush|throwbacks?|reunion/i },
   { handle: "SuperSport", id: "UCZH6G3Z5XINU6r92QN1l5Lw", lane: "football", title: /premier league|la\s?liga|serie\s?a|bundesliga|champions league|ucl|uefa|world cup|football/i },
   { handle: "PremierLeague", lane: "football", title: footballClips, football: "Premier League" },
@@ -68,7 +73,7 @@ export const cableSources: readonly CableSource[] = [
   { handle: "Bundesliga", lane: "football", title: footballClips, football: "Bundesliga" },
   { handle: "SerieA", lane: "football", title: footballClips, football: "Serie A" },
   { handle: "UEFA", lane: "football", title: footballClips, football: "Champions League" },
-  { handle: "CBSSportsGolazo", id: "UCET00YnetHT7tOpu12v8jxg", lane: "football", title: footballClips },
+  { handle: "CBSSportsGolazo", id: "UCET00YnetHT7tOpu12v8jxg", lane: "football", title: footballClips, collections: /ucl today|champions league|best bits/i, sampleVideos: ["L4rbulIIVDY", "58kgvSKp27I"] },
   { handle: "CBSSportsGolazoEurope", id: "UCf8YPuOWXlpTS7RibaJlP4g", lane: "football", title: footballClips },
   { handle: "Tifo", lane: "football", title: /\b(why|how|tactics?|analysis|explained)\b/i, discovery: true },
   { handle: "WWE", lane: "sports", title: /\b(highlights?|(?:raw|smackdown|nxt) top \d+|best moments|recap)\b/i },
@@ -158,7 +163,7 @@ export function sharedScreenBlocked(video: Pick<TvCandidate, "title" | "channelT
   const headline = video.title + " " + video.channelTitle;
   const synopsis = video.description.trim().split(/\n\s*\n|\b(?:subscribe|follow us|check out our)\b/i)[0].slice(0, 500);
   const text = headline + " " + synopsis;
-  if (/\b(?:racial slurs?|racist jokes?|racial stereotypes?|race bait|race war|white supremacy|race realism|hate speech|cancel culture|culture wars?|anti.woke|woke agenda|political rants?|red pill|manosphere|uncensored|adult humor|double entendres?|sex scenes?|sexual innuendo|striptease|hookups?|onlyfans|polyamory|cheating scandal|divorce rumors?|dating secrets?|celebrity gossip|wardrobe malfunction|kardashians?|kuwtk|graphic war footage|war footage uncensored|combat gore|war is coming|ww[iI]{1,3} is coming|world war (?:3|iii|three) is coming|world war (?:3|iii|three) starts|nuclear (?:apocalypse|annihilation)|daredevil stunts?|dangerous pranks?|pranks? gone wrong|extreme challenge gone wrong)\b/i.test(text)) return true;
+  if (/\b(?:racial slurs?|racist jokes?|racial stereotypes?|race bait|race war|white supremacy|race realism|hate speech|cancel culture|culture wars?|anti.woke|woke agenda|political rants?|red pill|manosphere|uncensored|adult humor|double entendres?|sex scenes?|sexual innuendo|striptease|hookups?|onlyfans|polyamory|cheating scandal|divorce rumors?|dating secrets?|celebrity gossip|wardrobe malfunction|kardashians?|kuwtk|love is blind|love island|too hot to handle|graphic war footage|war footage uncensored|combat gore|war is coming|ww[iI]{1,3} is coming|world war (?:3|iii|three) is coming|world war (?:3|iii|three) starts|nuclear (?:apocalypse|annihilation)|daredevil stunts?|dangerous pranks?|pranks? gone wrong|extreme challenge gone wrong)\b/i.test(text)) return true;
   if (/\b(?:get rich quick|forex signals?|money guru|passive income in \d+ days|make money fast)\b/i.test(text)) return true;
   if (mode === "tv" && /\b(?:personal finance|investment advice|stock picks|crypto(?:currency)? trading|financial freedom|passive income|millionaire mindset|make money online|side hustles?|day trading|preaching|sermons?|devotionals?|faith healing|testimony of faith|religious services?|bible study|scripture reading|quran recitation)\b/i.test(text)) return true;
   return false;
