@@ -41,7 +41,10 @@ async function run() {
     const youtube = youtubeForUser(user);
     const inspect = async playlistId => {
       const items = await listPlaylistItems(youtube, playlistId, 500, true);
-      const ids = items.flatMap(item => item.contentDetails?.videoId ? [item.contentDetails.videoId] : []);
+      const ids = items.flatMap(item => {
+        const id = item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId;
+        return id ? [id] : [];
+      });
       const videos = await getVideos(youtube, ids);
       const durations = new Map(videos.map(video => [video.id, parseIsoDurationSeconds(video.contentDetails?.duration)]));
       const ordered = ids.map(id => durations.get(id)).filter(seconds => seconds !== undefined);
@@ -55,8 +58,18 @@ async function run() {
     if (process.argv[3] === "cable-refresh-tv") {
       if (!user.tv?.playlistId || !user.tv.rollingQueue) return;
       const before = await inspect(user.tv.playlistId);
-      const [result] = await runStations(user, "evening", now, { trigger: "kickoff", onlyTv: true });
-      const after = await inspect(user.tv.playlistId);
+      let [result] = await runStations(user, "evening", now, { trigger: "kickoff", onlyTv: true });
+      let after = await inspect(user.tv.playlistId);
+      const marker = (await ref.collection("stationRefresh").doc("tv").get()).data();
+      if (marker?.phase === "complete" && !result?.error && !result?.held && [...after.ids].every(id => before.ids.has(id))) {
+        // A scheduled claim can finish a previous partial batch. Use the finished queue as the baseline for this release.
+        const current = (await ref.get()).data();
+        const [fresh] = await runStations(current, "evening", now, {
+          trigger: "kickoff", onlyTv: true, replaceToday: true, refreshVersion: "cable-lineup"
+        });
+        if (fresh) result = fresh;
+        after = await inspect(user.tv.playlistId);
+      }
       const confirmed = result?.replacement?.count === after.count && after.shortestFirst;
       const titles = after.videos.map(video => ({ title: video.snippet?.title ?? "", channelTitle: video.snippet?.channelTitle ?? "",
         channelId: video.snippet?.channelId ?? "", description: video.snippet?.description ?? "", topic: "" }));
