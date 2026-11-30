@@ -58,7 +58,7 @@ export type UserSettings = {
   tvLineupAppendStations?: import("./station-rules").StationKey[];
   stationCursors?: Partial<Record<import("./station-rules").StationKey, number>>;
   tvHistory?: string[];
-  tvRecent?: { videoId: string; category: import("./tv-profile").TvLane; channelId: string; at: string; classicFootball?: boolean }[];
+  tvRecent?: { videoId: string; category: import("./tv-profile").TvLane; channelId: string; at: string; classicFootball?: boolean; footballCompetition?: string }[];
   tvFeedback?: Record<string, { action: "like" | "skip" | "watched" | "block-channel"; channelId: string; at: string }>;
 };
 

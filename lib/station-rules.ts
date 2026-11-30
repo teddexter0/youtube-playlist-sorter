@@ -1,5 +1,6 @@
 import type { TvCandidate, TvProfile } from "./tv-profile";
 import { isNostalgiaVideo } from "./childhood";
+import { cableLaneForVideo, usesCableProgramming } from "./cable-programming";
 import { channelSourceKey, lifeSkillsPublishers, popCulturePublishers } from "./channel-sources";
 export const stationNames = { tv: "TV", childhood: "New Childhood Recaps", faith: "NEW NJ", popculture: "NEW POP CULTURE", lifeskills: "New life skills", custom1: "My channel 2", custom2: "My channel 3", custom3: "My channel 4" } as const;
 const faithTopics = /\b(sermons?|bible|biblical|jesus|christian|gospel|scripture|prayer|church|worship|theology|devotionals?|testimon(?:y|ies))\b/i;
@@ -82,8 +83,9 @@ export function fitsStation(v: TvCandidate, p: TvProfile) {
   const target = routeForVideo(v);
   const metadata = `${v.title} ${v.channelTitle} ${v.description.slice(0, 300)}`;
   if (p.stationMode === "faith") return Boolean(v.subscribed) && (faithTopics.test(metadata) || Boolean(v.faithPublisher && /\b(message|teaching|service|devotion|homily|pastor|parable|discipleship|faith|god)\b/i.test(v.title)));
-  if (p.stationMode === "popculture") return (isStationPublisher(p.stationMode, v.channelId) || popCultureTopics.test(metadata)) && !["faith", "childhood"].includes(target);
+  if (p.stationMode === "popculture") return (v.cableLane === "celebrity" || isStationPublisher(p.stationMode, v.channelId) || popCultureTopics.test(metadata)) && !["faith", "childhood"].includes(target);
   if (p.stationMode === "lifeskills") return fitsLifeSkills(v);
+  if (usesCableProgramming(p) && target !== "faith" && cableLaneForVideo(v)) return true;
   return target === p.stationMode || (target === "childhood" && (v.officialTrailer || v.officialNetwork));
 }
 export function dueStations(slot: "evening" | "morning", date = new Date()): StationKey[] {

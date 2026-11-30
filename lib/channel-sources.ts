@@ -1,11 +1,12 @@
 import { usTvNetworks } from "./tv-network-sources";
+import { cableSources } from "./cable-programming";
 
 // Public channel IDs keep existing station settings working when handles change.
 const channelSources = [
   { id: "UCsEukrAd64fqA7FjwkmZ_Dw", handles: ["gq", "gqvideos"] },
   { id: "UC0k238zFx-Z8xFH0sxCrPJg", handles: ["architecturaldigest", "archdigest"] },
   ...usTvNetworks.flatMap(source => "id" in source ? [{ id: source.id, handles: [source.handle.toLowerCase()] }] : []),
-  { id: "UC415bOPUcGSamy543abLmRA", handles: ["cleoabram"] },
+  ...cableSources.flatMap(source => source.id ? [{ id: source.id, handles: [source.handle.toLowerCase()] }] : []),
   { id: "UCY1kMZp36IQSyNx_9h4mpCg", handles: ["markrober"] },
   { id: "UCRijo3ddMTht_IHyNSNXpNQ", handles: ["dudeperfect"] },
   { id: "UC6107grRI4m0o2-emgoDnAA", handles: ["smartereveryday"] },
@@ -35,7 +36,7 @@ const channelSources = [
 export const popCulturePublishers = ["ENews", "People", "EntertainmentTonight", "AccessHollywood", "HollywoodReporter", "VanityFair", "Vogue", "GQ", "BritishVogue", "Allure", "ArchitecturalDigest", "Billboard"] as const;
 export const lifeSkillsPublishers = ["RedCross", "MayoClinic", "ClevelandClinic", "TEDEd", "TED", "SciShow", "AsapSCIENCE", "Sprouts", "TheSchoolOfLifeTV", "BrightSideOfficial", "AliAbdaal", "TamKaur", "DadhowdoI", "TheFinancialDiet", "HowToADHD", "NHS", "StJohnAmbulance", "CleanMySpace", "DadAdviceFromBo"] as const;
 export const tvFavoriteCreators = ["CleoAbram", "MarkRober", "DudePerfect"] as const;
-export const tvDiscoveryCreators = ["SmarterEveryDay", "TheSlowMoGuys", "StuffMadeHere", "SimoneGiertz", "TomScottGo", "Tested", "JetLagTheGame", "HowRidiculous", "TopGear", "Discovery", "NatGeo", "BBCEarth", "SharkTankGlobal", "AGT", "TheXFactorUK", "Vogue", "YesTheory", "KaraandNate", "DrewBinsky", "PracticalEngineering", "Veritasium", "RealEngineering"] as const;
+export const tvDiscoveryCreators = ["SmarterEveryDay", "TheSlowMoGuys", "StuffMadeHere", "SimoneGiertz", "TomScottGo", "Tested", "Integza", "TopGear", "Hagerty", "Discovery", "NatGeo", "BBCEarth", "SharkTankGlobal", "AGT", "TheXFactorUK", "Vogue", "JetLagTheGame", "KaraandNate", "GreatBigStory", "PracticalEngineering", "Veritasium", "RealEngineering"] as const;
 export const localNewsPublishers = ["NTVKenya", "KTNNewsKenya", "CitizenTVKenya", "KBCChannel1", "K24TV", "TV47Kenya", "KenyansCoKe"] as const;
 
 export function channelSourceKey(handle: string) {

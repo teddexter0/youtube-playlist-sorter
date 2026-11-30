@@ -80,14 +80,14 @@ export async function listPlaylistItems(
   return items;
 }
 
-export async function getVideos(youtube: youtube_v3.Youtube, videoIds: string[], includeStatistics = false) {
+export async function getVideos(youtube: youtube_v3.Youtube, videoIds: string[], includeStatistics = false, includeStatus = false) {
   const chunks: string[][] = [];
   for (let i = 0; i < videoIds.length; i += 50) chunks.push(videoIds.slice(i, i + 50));
   const videos: youtube_v3.Schema$Video[] = [];
 
   for (const chunk of chunks) {
     const res = await youtube.videos.list({
-      part: ["snippet", "contentDetails", ...(includeStatistics ? ["statistics"] : [])],
+      part: ["snippet", "contentDetails", ...(includeStatistics ? ["statistics"] : []), ...(includeStatus ? ["status"] : [])],
       id: chunk
     });
     videos.push(...(res.data.items ?? []));

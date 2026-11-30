@@ -142,3 +142,66 @@ test('two-hour compact mix fits many clips, rotates official networks, and honor
   assert.ok(resumed.reduce((sum, v) => sum + v.durationSeconds, 600) <= 30 * 60);
 });
 
+
+test('cable TV covers broadcasters beyond four and allows more than three distinct trailers', () => {
+  const p = { ...defaultTvProfile, strictComfort: true, mandatoryDaily: true, sessionMinutes: 90 };
+  const trailers = ['ABC', 'NBC', 'CBS', 'FOX', 'FX', 'Peacock', 'HBO'].map((publisher, index) => video(publisher, {
+    title: 'Film ' + index + ' | Official Trailer', officialPublisher: publisher, officialTrailer: true, durationSeconds: 120
+  }));
+  const duplicate = video('duplicate', { title: 'Film 1 - Official Teaser', officialTrailer: true, durationSeconds: 95 });
+  const shows = Array.from({ length: 6 }, (_, i) => video('food' + i, { title: 'Cooking easy weeknight dinners', cableLane: 'food' }));
+  const mix = selectTvMix([...trailers, duplicate, ...shows], p, new Set(), now);
+  assert.deepEqual(new Set(mix.filter(v => v.officialTrailer).map(v => v.officialPublisher)), new Set(trailers.map(v => v.officialPublisher)));
+  assert.equal(mix.filter(v => categoryForVideo(v) === 'food').length, 3);
+  assert.equal(mix.some(v => v.videoId === 'duplicate'), false);
+});
+
+test('cable matches clean archive programming and respects the shared screen preferences', () => {
+  const p = { ...defaultTvProfile, strictComfort: true, mandatoryDaily: true };
+  const picks = [
+    ['Why the Berlin Airlift happened | Cold War documentary', 'history'],
+    ['How wooden pencils are made at the factory', 'manufacturing'],
+    ["Britain's Got Talent: a brilliant audition", 'talent'],
+    ['Victorious cast reunion: member stories', 'nostalgia'],
+    ['Vintage TV commercials from 1988', 'commercials'],
+    ['What happened on Bear Grylls Running Wild', 'travel'],
+    ['Cleo Abram on what powers a robot', 'technology'],
+    ['A budget dinner recipe | Gordon Ramsay', 'food'],
+    ['Inventing a water bottle on Shark Tank', 'reality']
+  ];
+  for (const [title, lane] of picks) {
+    const candidate = video(title, { title, ...(lane === 'food' || lane === 'technology' ? { cableLane: lane } : {}), discovery: true });
+    assert.equal(categoryForVideo(candidate), lane, title);
+    assert.equal(passesMetadataFilter(candidate, p, now), true, title);
+  }
+  for (const title of ['Make money fast with passive income', 'Breaking: World War III is coming', 'Behind the scenes: uncensored adult humor',
+    'A TV star tells racist jokes on the red carpet', 'Divorce rumors about a classic TV cast', 'A celebrity preaches a sermon',
+    'Watch these dangerous pranks gone wrong', 'The woke agenda in movies']) {
+    assert.equal(passesMetadataFilter(video(title, { title }), p, now), false, title);
+  }
+});
+
+test('football uses different competitions and makes room for the CBS panel within the cap', () => {
+  const p = { ...defaultTvProfile, strictComfort: true, mandatoryDaily: true, sessionMinutes: 120 };
+  const picks = [
+    ['Premier League matchday highlights', 'EPL'],
+    ['Best saves this Premier League matchday', 'EPL'],
+    ['Serie A highlights', 'Serie A'],
+    ['Bundesliga goals of the weekend', 'Bundesliga'],
+    ['UCL Today Best Bits: Thierry Henry and Micah Richards', 'CBS sports']
+  ].map(([title, name], index) => video('sport' + index, { title, topic: name, cableLane: 'football' }));
+  const { footballCoverage } = require('../lib/cable-programming.ts');
+  const mix = selectTvMix(picks, p, new Set(), now, { recentFootball: ['Premier League', 'Premier League'] });
+  assert.equal(mix.length, 3);
+  assert.deepEqual(new Set(mix.map(footballCoverage)), new Set(['Serie A', 'Bundesliga', 'CBS panel']));
+});
+
+test('Kenya catalogues and embedding flags are evaluated before playback', () => {
+  const { playableInRegion } = require('../lib/video-format.ts');
+  const clip = (regionRestriction, status) => ({ contentDetails: { regionRestriction }, status });
+  assert.equal(playableInRegion(clip({ allowed: ['US'] }), 'KE', true), false);
+  assert.equal(playableInRegion(clip({ blocked: ['KE'] }), 'KE', true), false);
+  assert.equal(playableInRegion(clip({ allowed: [] }), 'KE', true), false);
+  assert.equal(playableInRegion(clip({ blocked: ['US'] }, { embeddable: false }), 'KE', true), false);
+  assert.equal(playableInRegion(clip({ allowed: ['KE'] }, { embeddable: true }), 'KE', true), true);
+});

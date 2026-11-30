@@ -30,6 +30,62 @@ async function run() {
   if (!user.encryptedRefreshToken || user.storageMigrating || !activeStationKeys(user).includes("tv")) {
     console.log("Requested TV refresh: account unavailable for TV."); return;
   }
+  if (process.argv[3] === "cable-lineup") {
+    const { listPlaylistItems, getVideos, youtubeForUser } = require("../lib/google.ts");
+    const { parseIsoDurationSeconds } = require("../lib/playlist.ts");
+    const { runTvForUser, tvQueueCapacity } = require("../lib/tv.ts");
+    const { categoryForVideo } = require("../lib/tv-profile.ts");
+    const { footballCoverage } = require("../lib/cable-programming.ts");
+    const { tvErrorDetails } = require("../lib/tv-error.ts");
+    const youtube = youtubeForUser(user);
+    const inspect = async playlistId => {
+      const items = await listPlaylistItems(youtube, playlistId, 500, true);
+      const ids = items.flatMap(item => item.contentDetails?.videoId ? [item.contentDetails.videoId] : []);
+      const videos = await getVideos(youtube, ids);
+      const durations = new Map(videos.map(video => [video.id, parseIsoDurationSeconds(video.contentDetails?.duration)]));
+      const ordered = ids.map(id => durations.get(id)).filter(seconds => seconds !== undefined);
+      return {
+        count: items.length,
+        ids: new Set(ids),
+        seconds: ordered.reduce((sum, seconds) => sum + seconds, 0),
+        shortestFirst: ordered.every((seconds, index) => index === 0 || seconds >= ordered[index - 1])
+      };
+    };
+    for (const station of ["tv", "childhood", "popculture", "lifeskills"]) {
+      const current = (await ref.get()).data();
+      if (!activeStationKeys(current).includes(station)) continue;
+      const profile = station === "tv" ? current.tv : current.stationProfiles?.[station];
+      if (!profile?.playlistId) continue;
+      try {
+        const before = await inspect(profile.playlistId);
+        const topUp = before.count < tvQueueCapacity && before.seconds < profile.sessionMinutes * 60 - 120;
+        const result = await runTvForUser({ ...current, tv: profile }, topUp ? "live" : "dry-run", {
+          manual: true, stationKey: station,
+          ...(topUp ? { appendLimit: tvQueueCapacity, previousAppendSeconds: before.seconds } : { previewReplacement: true })
+        });
+        const after = topUp ? await inspect(profile.playlistId) : before;
+        const topics = {};
+        for (const video of result.videos) {
+          const lane = categoryForVideo(video);
+          topics[lane] = (topics[lane] ?? 0) + 1;
+        }
+        const confirmed = topUp ? result.videos.every(video => after.ids.has(video.videoId)) : undefined;
+        console.log("Cable lineup:", JSON.stringify({
+          station, mode: result.mode, checked: result.candidateCount, selected: result.videos.length,
+          queueItems: after.count, queueMinutes: Math.round(after.seconds / 60), shortestFirst: after.shortestFirst,
+          confirmed, preserved: [...before.ids].every(id => after.ids.has(id)), topics,
+          publishers: [...new Set(result.videos.map(video => video.officialPublisher).filter(Boolean))],
+          football: [...new Set(result.videos.filter(video => categoryForVideo(video) === "football").map(footballCoverage))],
+          examples: result.videos.filter(video => ["history", "nature", "travel", "talent", "manufacturing", "nostalgia", "celebrity", "food"].includes(categoryForVideo(video)))
+            .slice(0, 8).map(video => [video.title, video.channelTitle]),
+          warnings: result.warnings.filter(warning => /eligible unseen|Mix limits|quota|requested \d+ minutes|No new picks|shortest-first/.test(warning))
+        }));
+      } catch (error) {
+        console.log("Cable lineup:", JSON.stringify({ station, code: tvErrorDetails(error).code }));
+      }
+    }
+    return;
+  }
   if (process.argv[3] === "discovery-top-up") {
     const { tvProfileSchema } = require("../lib/tv-profile.ts");
     // Extended features and craftsmanship belong in the Pop Culture station.

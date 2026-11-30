@@ -1,4 +1,4 @@
-import { tasteAffinity, diverseRankingWindow, mixTopic } from "./discovery";
+import { tasteKeywords, tasteAffinity, diverseRankingWindow, mixTopic } from "./discovery";
 import crypto from "crypto";
 import type { UserSettings } from "./config";
 import { adminDb } from "./firebase";
@@ -13,6 +13,11 @@ import { rankTvCandidates } from "./tv-ai";
 import { selectTvMix, passesMetadataFilter, tvProfileSchema, categoryForVideo, planTvSearches, tvRankingScore, type TvCandidate, type TvProfile, type TvLane } from "./tv-profile";
 import { envValue } from "./runtime-config";
 import { tvErrorDetails } from "./tv-error";
+import { footballCoverage, referenceSearch, sharedScreenBlocked, usesCableProgramming } from "./cable-programming";
+import { playableInRegion } from "./video-format";
+import { previewTitle, usTvNetworks } from "./tv-network-sources";
+import { channelSourceKey } from "./channel-sources";
+import { studioSources } from "./studio-sources";
 
 export const tvQueueCapacity = 60;
 
@@ -23,12 +28,15 @@ export function tvProfileHash(profile: TvProfile) {
 
 export type TvRun = { videos: (TvCandidate & { action: string })[]; candidateCount: number; warnings: string[]; mode: "dry-run" | "live"; replacement?: Replacement; appended?: { count: number; seconds: number; preserved: number; networks: string[]; previews: number } };
 
-export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live", options: { manual?: boolean; forceRefresh?: boolean; stationKey?: StationKey; cycleId?: string; maxItems?: number; appendLimit?: number; appendCycleId?: string; previousAppendSeconds?: number } = {}): Promise<TvRun> {
+export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live", options: { manual?: boolean; forceRefresh?: boolean; stationKey?: StationKey; cycleId?: string; maxItems?: number; appendLimit?: number; appendCycleId?: string; previousAppendSeconds?: number; previewReplacement?: boolean } = {}): Promise<TvRun> {
   const profile = tvProfileSchema.parse(user.tv ?? {});
   if (profile.stationMode === "childhood") {
     if (!profile.franchises.length) throw new Error("Add your childhood show titles before building nostalgia recommendations; generic children's content is not used.");
   }
   const key = options.stationKey ?? "tv";
+  const cable = usesCableProgramming(profile);
+  const owner = envValue("PERSONAL_STATION_EMAIL");
+  const region = owner && user.email?.toLowerCase() === owner.toLowerCase() ? "KE" : undefined;
   if (!profile.playlistId || (!profile.interests.length && profile.stationMode === "tv")) throw new Error("Save a TV playlist and at least one interest first.");
   if (mode === "live" && !options.manual && (!profile.liveEnabled || user.tvPreviewHash !== tvProfileHash(profile))) {
     throw new Error("Preview your saved TV preferences, then enable daily TV before running live.");
@@ -61,7 +69,7 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     const capacity = appendBatch ? 500 : tvQueueCapacity;
     const refresh = mode === "live" && options.appendLimit === undefined && !appendBatch ? await prepareStationRefresh(user.userId, key, queue, options.cycleId, Date.now(), options.forceRefresh) : undefined;
     if (refresh?.held) return { videos: [], candidateCount: 0, mode, warnings: [`Keeping your TV queue: ${refresh.gate?.watched} of ${refresh.gate?.total} videos qualify as watched. It can refresh once ${refresh.gate?.required} qualify or the queue is 48 hours old. Native YouTube progress is unavailable.`] };
-    const existingItems = refresh?.items ?? queue;
+    const existingItems = mode === "dry-run" && options.previewReplacement ? [] : refresh?.items ?? queue;
     if (refresh?.completed) return { videos: [], candidateCount: 0, mode, warnings: [], replacement: refresh.completed };
     if (refresh?.pending) {
       await finishStationRefresh(user.userId, key, refresh.token, youtube, refresh.retiring, {
@@ -96,19 +104,43 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     const day = Math.floor(Date.now() / 86400000);
     const cursor = key === "tv" ? user.tvSearchCursor ?? 0 : user.stationCursors?.[key] ?? 0;
     const topics = planTvSearches(profile, cursor);
+    const likedIds = Object.entries(user.tvFeedback ?? {}).filter(([, f]) => f.action === "like").slice(-20).map(([id]) => id);
+    const liked = await getVideos(youtube, likedIds);
+    const likedTitles = [...(accountTaste?.likedTitles ?? []), ...liked.map(v => v.snippet?.title ?? "")];
+    const referenceTitles: string[] = [];
+    for (const id of profile.seedPlaylistIds) {
+      try {
+        const items = await listPlaylistItems(youtube, id, 50);
+        for (const item of items) {
+          add(item.contentDetails?.videoId, "Your saved picks");
+          const title = item.snippet?.title;
+          const channelTitle = item.snippet?.videoOwnerChannelTitle ?? "";
+          if (title && !/^(?:deleted|private) video$/i.test(title) &&
+            !sharedScreenBlocked({ title, channelTitle, description: "" }, profile.stationMode)) referenceTitles.push(`${title} ${channelTitle}`.trim());
+        }
+      } catch (error) {
+        const status = (error as { response?: { status?: number }; code?: number }).response?.status ?? (error as { code?: number }).code;
+        if (status !== 404 && status !== 400) throw error;
+        warnings.push("A reference playlist could not be read by YouTube. Check its full link and visibility.");
+      }
+    }
     if (profile.stationMode === "tv" && profile.useSubscriptions && accountTaste?.subscriptionTopics?.length && topics.some(topic => topic.discovery)) {
       const lastDiscovery = topics.map((topic, index) => topic.discovery && (!profile.strictComfort || index !== 2)).lastIndexOf(true);
       if (lastDiscovery >= 0) topics[lastDiscovery] = { topic: accountTaste.subscriptionChannels?.length ? `${accountTaste.subscriptionChannels[(day + cursor) % accountTaste.subscriptionChannels.length].title} latest` : accountTaste.subscriptionTopics[(day + cursor) % accountTaste.subscriptionTopics.length], discovery: true, archive: false, recentDays: 30 };
     }
+    if (cable && profile.discoveryPercent > 0) {
+      const adaptive = referenceSearch([...referenceTitles, ...likedTitles, ...profile.interests], Math.floor(cursor / 5));
+      const index = topics.findLastIndex((topic, index) => topic.discovery && index !== 2);
+      if (adaptive && index >= 0) topics[index] = { topic: adaptive, discovery: true, archive: false, recentDays: 365 * 4 };
+    }
     if (profile.preferredHandles.length || profile.studioHandles.length || profile.publisherSources.length || profile.mandatoryDaily || ["faith", "popculture", "lifeskills"].includes(profile.stationMode)) {
-      const direct = await stationSources(user, profile, cursor);
+      const direct = await stationSources(user, profile, cursor, region);
       direct.origins.forEach((origin, id) => origins.set(id, origin)); warnings.push(...direct.warnings);
     }
-    const owner = envValue("PERSONAL_STATION_EMAIL");
-    const region = owner && user.email === owner ? "KE" : undefined;
     const searches = await Promise.all(topics.map(async ({ archive, recentDays, topic, videoDuration }, index) => youtube.search.list({
       part: ["snippet"], type: ["video"], q: topic, maxResults: profile.stationMode === "childhood" ? 10 : 20,
       regionCode: region,
+      ...(cable ? { videoEmbeddable: "true" } : {}),
       ...(profile.stationMode === "lifeskills" ? { relevanceLanguage: "en" } : {}),
       videoDuration,
       safeSearch: profile.sharedTv ? "strict" : "moderate",
@@ -123,16 +155,6 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     searches.forEach((result, i) => {
       for (const item of result?.data.items ?? []) add(item.id?.videoId, topics[i].topic, topics[i].discovery);
     });
-    for (const id of profile.seedPlaylistIds) {
-      try {
-        const items = await listPlaylistItems(youtube, id, 50);
-        for (const item of items) add(item.contentDetails?.videoId, "Your saved picks");
-      } catch (error) {
-        const status = (error as { response?: { status?: number }; code?: number }).response?.status ?? (error as { code?: number }).code;
-        if (status !== 404 && status !== 400) throw error;
-        warnings.push(`A reference playlist (${id}) could not be read by YouTube. Check its full link and visibility; the rest of your mix can continue.`);
-      }
-    }
     if (profile.useSubscriptions && profile.stationMode !== "faith") {
       const subscribed = Array.from(await getSubscribedChannelIds(youtube));
       const chosen = Array.from({ length: Math.min(12, subscribed.length) }, (_, i) => subscribed[(day * 12 + cursor + i) % subscribed.length]);
@@ -146,12 +168,11 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
         }
       }
     }
-    for (const id of await knownSeenIds(user.userId, [...origins.keys()])) excluded.add(id);
-    const raw = await getVideos(youtube, Array.from(origins.keys()).filter((id) => !excluded.has(id)), profile.stationMode !== "childhood");
+    for (const id of await knownSeenIds(user.userId, [...origins.keys()].filter(id => !excluded.has(id)))) excluded.add(id);
+    const raw = await getVideos(youtube, Array.from(origins.keys()).filter((id) => !excluded.has(id)), profile.stationMode !== "childhood", cable);
     let candidates: TvCandidate[] = raw.flatMap((video) => {
       if (!video.id || !video.snippet || video.snippet.liveBroadcastContent !== "none" || video.contentDetails?.contentRating?.ytRating === "ytAgeRestricted") return [];
-      const restriction = video.contentDetails?.regionRestriction;
-      if (region && (restriction?.blocked?.includes(region) || (restriction?.allowed && !restriction.allowed.includes(region)))) return [];
+      if (!playableInRegion(video, region, cable)) return [];
       const origin = origins.get(video.id);
       const official = Boolean(origin?.officialChannelId && origin.officialChannelId === video.snippet.channelId);
       const rating = video.contentDetails?.contentRating;
@@ -165,13 +186,19 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
         audioLanguage: video.snippet.defaultAudioLanguage ?? video.snippet.defaultLanguage ?? undefined,
         officialTrailer: official && Boolean(origin?.officialTrailer),
         officialNetwork: official && Boolean(origin?.officialNetwork),
+        officialPublisher: official ? origin?.officialPublisher : undefined,
+        cableLane: official ? origin?.cableLane : undefined,
+        footballCoverage: official ? origin?.footballCoverage : undefined,
         matureRating: ["mpaaR", "mpaaNc17", "mpaaX"].includes(rating?.mpaaRating ?? "") || ["tvpgMa", "tvpg14"].includes(rating?.tvpgRating ?? ""),
         durationSeconds: parseIsoDurationSeconds(video.contentDetails?.duration), score: 0.7,
         ...(video.statistics?.viewCount ? { viewCount: Number(video.statistics.viewCount) } : {}),
-        reason: `Found via ${origins.get(video.id)?.topic}; metadata match, not a content review.`
+        reason: `Found via ${origins.get(video.id)?.topic}. Selected using YouTube metadata.`
       };
       candidate.category = categoryForVideo(candidate);
       if (candidate.subscribed) candidate.score += 0.05;
+      if (candidate.cableLane) candidate.score += 0.08;
+      if (candidate.channelId === channelSourceKey("CleoAbram")) candidate.score += 0.15;
+      if (cable && candidate.cableLane === "football" && footballCoverage(candidate) === "CBS panel") candidate.score += 0.12;
       const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
       if (profile.preferredHandles.some(handle => normalize(candidate.channelTitle).includes(normalize(handle)))) candidate.score += 0.1;
       if (profile.preferredHandles.some(handle => /gameranx/i.test(handle)) && /\bgameranx\b/i.test(candidate.channelTitle)) candidate.score += /\bfalcon\b/i.test(`${candidate.title} ${candidate.description}`) ? 0.15 : 0.05;
@@ -179,12 +206,11 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       return blockedChannels.has(candidate.channelId) || !passesMetadataFilter(candidate, profile) ? [] : [candidate];
     });
     {
-      const likedIds = Object.entries(user.tvFeedback ?? {}).filter(([, f]) => f.action === "like").slice(-20).map(([id]) => id);
-      const liked = await getVideos(youtube, likedIds);
-      const likedTitles = [...(accountTaste?.likedTitles ?? []), ...liked.map(v => v.snippet?.title ?? "")];
-      candidates = candidates.map(video => ({ ...video, score: video.score + tasteAffinity(video, likedTitles) }));
+      const positiveSignals = tasteKeywords([...likedTitles, ...referenceTitles]);
+      candidates = candidates.map(video => ({ ...video, score: video.score + tasteAffinity(video, positiveSignals) }));
       const now = Date.now();
-      const requiredLane = (video: TvCandidate) => Number(profile.mandatoryDaily && ["trailers", "football"].includes(categoryForVideo(video)));
+      const requiredLane = (video: TvCandidate) => Number(profile.mandatoryDaily && ["trailers", "football"].includes(categoryForVideo(video))) +
+        Number(cable && Boolean(video.officialPublisher));
       if (profile.stationMode !== "childhood") candidates.sort((a, b) => requiredLane(b) - requiredLane(a) || tvRankingScore(b, profile, now) - tvRankingScore(a, profile, now));
       if (profile.aiEnabled && candidates.length) try {
         candidates = await rankTvCandidates(diverseRankingWindow(candidates, profile, categoryForVideo), profile, likedTitles);
@@ -202,11 +228,21 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       const id = item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId;
       return id ? [id] : [];
     }))]);
-    const queuedCandidates: TvCandidate[] = queuedVideos.map(video => ({
-      videoId: video.id ?? "", title: video.snippet?.title ?? "", channelTitle: video.snippet?.channelTitle ?? "",
-      channelId: video.snippet?.channelId ?? "", description: video.snippet?.description ?? "", topic: "Existing queue",
-      durationSeconds: parseIsoDurationSeconds(video.contentDetails?.duration), publishedAt: "", score: 0, reason: ""
-    }));
+    const queuedCandidates: TvCandidate[] = queuedVideos.map(video => {
+      const channelId = video.snippet?.channelId ?? "";
+      const title = video.snippet?.title ?? "";
+      const origin = origins.get(video.id ?? "");
+      const verified = origin?.officialChannelId === channelId;
+      const publisher = (verified ? origin?.officialPublisher : undefined) ??
+        studioSources.find(source => channelSourceKey(source.handle) === channelId)?.name;
+      return {
+        videoId: video.id ?? "", title, channelTitle: video.snippet?.channelTitle ?? "", channelId,
+        description: video.snippet?.description ?? "", topic: origin?.topic ?? "Existing queue",
+        officialPublisher: publisher, officialTrailer: Boolean(publisher && previewTitle.test(title)),
+        cableLane: verified ? origin?.cableLane : undefined, footballCoverage: verified ? origin?.footballCoverage : undefined,
+        durationSeconds: parseIsoDurationSeconds(video.contentDetails?.duration), publishedAt: "", score: 0, reason: ""
+      };
+    });
     for (const queued of queuedCandidates) {
       const lane = categoryForVideo(queued);
       categoryCounts.set(lane, (categoryCounts.get(lane) ?? 0) + 1);
@@ -218,8 +254,9 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       maxItems: Math.max(0, Math.min((options.appendLimit ?? options.maxItems ?? tvQueueCapacity) - ((appendBatch || refresh?.started) ? priorBatchItems.length : 0), capacity - existingItems.length)),
       balanceRuntime: options.maxItems !== undefined,
       recentLanes: recent.filter((v) => Date.parse(v.at) > Date.now() - 3 * 86400000).map((v) => v.category),
-      monthlyMotorsportSeen: recent.some((v) => v.category === "motorsport")
-      , classicFootballSeen: recent.some(v => v.classicFootball)
+      recentFootball: recent.filter(v => v.footballCompetition && Date.parse(v.at) > Date.now() - 7 * 86400000).map(v => v.footballCompetition!),
+      monthlyMotorsportSeen: recent.some((v) => v.category === "motorsport"),
+      classicFootballSeen: recent.some(v => v.classicFootball)
     });
     const orderByDuration = profile.durationOrder;
     let orderQueue = orderByDuration && !appendBatch && !refresh?.token;
@@ -227,8 +264,22 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     if (profile.mandatoryDaily) for (const lane of ["trailers", "football"] as const) {
       if (!videos.some(v => categoryForVideo(v) === lane) && !(categoryCounts.get(lane) ?? 0)) warnings.push(`No suitable unseen ${lane} could be added today. Freshness, source checks, time limits and topic caps still apply.`);
     }
+    if (cable) {
+      const requested = new Set([...usTvNetworks.map(network => network.name),
+        ...studioSources.filter(source => profile.studioHandles.some(handle => channelSourceKey(handle) === channelSourceKey(source.handle))).map(source => source.name)]);
+      const hasSuitablePick = new Set(candidates.flatMap(video => video.officialPublisher ? [video.officialPublisher] : []));
+      const represented = new Set([...queuedCandidates, ...videos].flatMap(video => video.officialPublisher ? [video.officialPublisher] : []));
+      const unavailable = [...requested].filter(name => !represented.has(name) && !hasSuitablePick.has(name));
+      const limited = [...requested].filter(name => !represented.has(name) && hasSuitablePick.has(name));
+      if (unavailable.length) warnings.push(`No eligible unseen picks from ${unavailable.join(", ")} this run.`);
+      if (limited.length) warnings.push(`Mix limits left out picks from ${limited.join(", ")} this run.`);
+    }
     const queuedTopics = new Map<string, number>();
-    queuedCandidates.forEach(video => { const topic = mixTopic(video, profile, categoryForVideo(video)); queuedTopics.set(topic, (queuedTopics.get(topic) ?? 0) + 1); });
+    for (const video of queuedCandidates) {
+      if (cable && video.officialTrailer) continue;
+      const topic = mixTopic(video, profile, categoryForVideo(video));
+      queuedTopics.set(topic, (queuedTopics.get(topic) ?? 0) + 1);
+    }
     if (profile.stationMode !== "faith" && [...queuedTopics.values()].some(count => count > profile.maxPerTopic)) warnings.push("Your existing queue already has a topic above the new cap. No more of that topic will be added; manage older items in YouTube.");
     if (!videos.length) warnings.push(refresh?.retiring.length && !existingItems.length
       ? "No suitable replacement picks were found. Your current playlist is still in place."
@@ -263,12 +314,13 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
         await adminDb().runTransaction(async (tx) => {
           const snap = await tx.get(ref);
           tx.update(ref, { tvHistory: [...new Set([...(snap.data()?.tvHistory ?? []), video.videoId])].slice(-500),
-            tvRecent: [...(snap.data()?.tvRecent ?? []), { videoId: video.videoId, category: categoryForVideo(video), channelId: video.channelId, at: new Date().toISOString(), classicFootball: Boolean(video.classicFootball) }].slice(-300) });
+            tvRecent: [...(snap.data()?.tvRecent ?? []), { videoId: video.videoId, category: categoryForVideo(video), channelId: video.channelId, at: new Date().toISOString(), classicFootball: Boolean(video.classicFootball),
+              ...(categoryForVideo(video) === "football" ? { footballCompetition: footballCoverage(video) } : {}) }].slice(-300) });
         });
       }
       results.push({ ...video, action: mode === "live" ? "Added to TV" : "Would add to TV" });
     }
-    if (key === "tv" && (mode === "dry-run" || (options.manual && videos.length))) await ref.update({ tvPreviewHash: tvProfileHash(profile) });
+    if (key === "tv" && ((mode === "dry-run" && !options.previewReplacement) || (mode === "live" && options.manual && videos.length))) await ref.update({ tvPreviewHash: tvProfileHash(profile) });
     if (mode === "live") await ref.update({ [key === "tv" ? "tvSearchCursor" : `stationCursors.${key}`]: cursor + (key === "faith" ? 5 : Math.max(1, topics.filter((topic) => !topic.discovery).length)) });
     let replacement: TvRun["replacement"];
     if (refresh?.token && (videos.length || (refresh.started && existingItems.length))) {

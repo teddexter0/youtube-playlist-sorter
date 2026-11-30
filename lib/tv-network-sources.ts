@@ -19,4 +19,4 @@ export const usTvNetworks = [
 ] as const;
 
 export const previewTitle = /\b(trailers?|teasers?|promos?|first look|sneak peek|official preview|season preview|series preview|next episode|coming soon)\b/i;
-export const tvClipTitle = /\b(official clip|movie clip|full scene|best moments|throwback|highlights?|behind the scenes|cast interview|cold open|monologue|performance|top \d+)\b/i;
+export const tvClipTitle = /\b(official clips?|movie clips?|full (?:scene|episode|segment)|best (?:moments|bits|of)|throwbacks?|highlights?|behind.the.scenes|cast (?:interview|games|reunion)|cold open|monologue|performance|outtakes?|deleted scenes?|top \d+)\b/i;

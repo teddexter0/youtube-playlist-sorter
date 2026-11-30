@@ -32,7 +32,11 @@ export const practicalSearches = [
   "skin hair dental hygiene dermatologist dentist practical guide",
   "fire safety evacuation gas leak emergency preparedness guide",
   "sewing buttons repairing clothes practical beginner guide",
-  "money fraud mobile money online shopping scams practical guide"
+  "money fraud mobile money online shopping scams practical guide",
+  "what to do if practical everyday situations locks tools waiting emergencies",
+  "parents kids household chores age appropriate practical routines",
+  "how everyday objects and materials work science short visual experiments",
+  "practical hosting guests introductions phone etiquette examples"
 ];
 
 export const cableDiscoverySearches = [
@@ -55,7 +59,13 @@ export const cableDiscoverySearches = [
   "space discoveries visual documentary",
   "street food cooking around the world",
   "chess brilliant games explained",
-  "video game design making of games"
+  "video game design making of games",
+  "classic live action television cast reunion behind the scenes",
+  "archive vintage television commercials design and storytelling",
+  "World War Cold War history oral history documentary archives",
+  "late night cast games celebrity impressions comedy",
+  "family cooking show quick dinner recipes",
+  "travel documentary filmmaking local culture unexpected destinations"
 ];
 
 export function mixTopic(video: TvCandidate, profile: TvProfile, lane: string): string {
@@ -90,8 +100,12 @@ export function mixTopic(video: TvCandidate, profile: TvProfile, lane: string): 
 }
 
 const stopWords = new Set('this that with from your what when where which about into their they them have has how why the and for you are was were who will can our its explained official latest new video full best'.split(' '));
-export function tasteAffinity(video: TvCandidate, likedTitles: string[]) {
-  const tokens = new Set(likedTitles.flatMap(title => title.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []).filter(word => !stopWords.has(word)));
+export function tasteKeywords(titles: string[]) {
+  return new Set(titles.flatMap(title => title.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []).filter(word => !stopWords.has(word)));
+}
+
+export function tasteAffinity(video: TvCandidate, likedTitles: string[] | ReadonlySet<string>) {
+  const tokens = Array.isArray(likedTitles) ? tasteKeywords(likedTitles) : likedTitles;
   const candidate = new Set((`${video.title} ${video.channelTitle} ${video.topic}`).toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
   const matches = [...candidate].filter(word => tokens.has(word)).length;
   return Math.min(0.15, matches * 0.035);

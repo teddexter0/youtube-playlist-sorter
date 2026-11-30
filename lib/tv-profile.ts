@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { practicalSearches, cableDiscoverySearches, mixTopic } from "./discovery";
-import { fitsStation, isStationPublisher, lifeSkillsTopic } from "./station-rules";
+import { fitsStation, isStationPublisher } from "./station-rules";
 import { channelSourceKey, localNewsPublishers, tvDiscoveryCreators, tvFavoriteCreators } from "./channel-sources";
 import { isLongFormVideo } from "./video-format";
 import { sports } from "./sports";
 import { previewTitle, tvClipTitle } from "./tv-network-sources";
+import { cableLaneForVideo, cableSearches, cableVariety, footballCoverage, liveActionFranchises, previewProgram, sharedScreenBlocked, usesCableProgramming } from "./cable-programming";
+import { normaliseTitle } from "./childhood";
 
 export const defaultSessionMinutes = 240;
 
@@ -92,9 +94,9 @@ export const discoveryInterests = [
   "comedy sketch Saturday Night Live", "video game design behind the scenes"
 ];
 
-export const tvLanes = ["football", "motorsport", "sports", "technology", "news", "travel", "gaming", "film", "trailers", "comedy", "celebrity", "awards", "fashion", "chess", "health", "arts", "books", "language", "challenges", "music", "nature", "food", "science", "other"] as const;
+export const tvLanes = ["football", "motorsport", "sports", "technology", "news", "travel", "gaming", "film", "trailers", "comedy", "celebrity", "awards", "fashion", "chess", "health", "arts", "books", "language", "challenges", "music", "nature", "food", "science", "history", "talent", "reality", "nostalgia", "commercials", "manufacturing", "other"] as const;
 export type TvLane = (typeof tvLanes)[number];
-export const laneLabels: Record<TvLane, string> = { football: "Match day", motorsport: "Fast lane", sports: "The highlight reel", technology: "Tomorrow, today", news: "The short version", travel: "Somewhere else", gaming: "Press play", film: "Movie magic", trailers: "Coming soon", comedy: "A good laugh", celebrity: "On the couch", awards: "And the winner is", fashion: "The runway", chess: "Your next move", health: "Feeling good", arts: "Made by hand", books: "One more page", language: "Hola, mundo", challenges: "Challenge accepted", music: "Good sounds", nature: "Wild world", food: "Good taste", science: "Little wonders", other: "A wild card" };
+export const laneLabels: Record<TvLane, string> = { football: "Match day", motorsport: "Fast lane", sports: "The highlight reel", technology: "Tomorrow, today", news: "The short version", travel: "Somewhere else", gaming: "Press play", film: "Movie magic", trailers: "Coming soon", comedy: "A good laugh", celebrity: "On the couch", awards: "And the winner is", fashion: "The runway", chess: "Your next move", health: "Feeling good", arts: "Made by hand", books: "One more page", language: "Hola, mundo", challenges: "Challenge accepted", music: "Good sounds", nature: "Wild world", food: "Good taste", science: "Little wonders", history: "From the archive", talent: "On stage", reality: "Unscripted", nostalgia: "Throwback TV", commercials: "Commercial break", manufacturing: "How it’s made", other: "A wild card" };
 
 export type TvCandidate = {
   videoId: string;
@@ -114,6 +116,9 @@ export type TvCandidate = {
   subscribed?: boolean;
   officialTrailer?: boolean;
   officialNetwork?: boolean;
+  officialPublisher?: string;
+  cableLane?: TvLane;
+  footballCoverage?: string;
   matureRating?: boolean;
   audioLanguage?: string;
   faithPublisher?: boolean;
@@ -132,7 +137,7 @@ export function isLocalNews(video: TvCandidate) {
 export function isDistressingNews(video: TvCandidate) {
   return (isLocalNews(video) || categoryForVideo(video) === "news") && /\b(kill(?:ed|s|ing)?|murder(?:ed|s)?|rape|raped|sexual assault|fatal|massacre|shooting|child abuse|terror attack|dies|dead|death)\b/i.test(video.title);
 }
-function creatorPriority(video: TvCandidate) {
+export function creatorPriority(video: TvCandidate) {
   if (favoriteCreators.has(video.channelId)) return 2;
   return discoveryCreators.has(video.channelId) || tvDiscoveryCreators.some(handle =>
     handle.toLowerCase() === video.channelTitle.toLowerCase().replace(/[^a-z0-9]/g, "")) ? 1 : 0;
@@ -168,13 +173,14 @@ export function categoryForVideo(video: TvCandidate): TvLane {
   if (video.category) return video.category;
   if (video.officialTrailer && previewTitle.test(video.title)) return "trailers";
   if (isLocalNews(video) || /\b(headlines|breaking news)\b/i.test(video.title)) return "news";
+  const cableLane = cableLaneForVideo(video);
+  if (cableLane) return cableLane;
   if (video.channelId === channelSourceKey("DudePerfect")) return "challenges";
   for (const text of [video.title, video.topic, `${video.channelTitle} ${video.description.slice(0, 240)}`]) {
     const match = lanePatterns.find(([, pattern]) => pattern.test(text));
     if (match) return match[0];
-    if (text === video.title && video.officialNetwork) return "film";
   }
-  return "other";
+  return video.officialNetwork ? "film" : "other";
 }
 
 export function isArchive(video: TvCandidate, now = Date.now()) {
@@ -197,9 +203,16 @@ export function planTvSearches(profile: TvProfile, cursor: number): TvSearch[] {
   if (profile.stationMode === "faith") return [];
   if (profile.stationMode === "childhood") {
     const formats = ["full story recap", "retrospective review", "best moments compilation", "cast reunion", "behind the scenes making of", "character arc analysis", "cancelled sequel lost episode history", "season retrospective explained"];
-    const titles = profile.franchises;
-    return Array.from({ length: Math.min(8, titles.length) }, (_, i) => ({
-      topic: `${titles[(cursor + i) % titles.length]} ${formats[(Math.floor(cursor / Math.max(1, titles.length)) + i) % formats.length]}`,
+    const liveAction = new Set(liveActionFranchises.map(normaliseTitle));
+    const priority = profile.franchises.filter(title => liveAction.has(normaliseTitle(title)));
+    const titles = [...priority, ...profile.franchises.filter(title => !liveAction.has(normaliseTitle(title)))];
+    const selected = new Set<string>();
+    const count = Math.min(8, titles.length);
+    const liveActionCount = Math.min(3, priority.length);
+    for (let i = 0; i < liveActionCount; i++) selected.add(priority[(Math.floor(cursor / 8) * 3 + i) % priority.length]);
+    for (let i = 0; selected.size < count && i < titles.length; i++) selected.add(titles[(cursor + i) % titles.length]);
+    return [...selected].map((title, i) => ({
+      topic: `${title} ${formats[(Math.floor(cursor / Math.max(1, titles.length)) + i) % formats.length]}`,
       discovery: false, archive: false, recentDays: 365 * 8
     }));
   }
@@ -207,7 +220,7 @@ export function planTvSearches(profile: TvProfile, cursor: number): TvSearch[] {
     const saved = Array.from({ length: Math.min(4, profile.interests.length) }, (_, i) =>
       profile.interests[(cursor + i) % profile.interests.length]);
     if (profile.stationMode === "popculture") {
-      const formats = ["Hollywood Reporter actors roundtable interview", "Entertainment Tonight extended movie cast interview", "Vanity Fair celebrity career retrospective interview", "movie cast reunion behind the scenes", "Access Hollywood celebrity interview extended", "celebrity red carpet special backstage interview", "fashion craftsmanship couture atelier how made", "Vogue fashion new designers style explained", "new music album performance pop culture", "television entertainment new releases behind the scenes"];
+      const formats = ["Hollywood Reporter actors roundtable interview", "Entertainment Tonight extended movie cast interview", "Vanity Fair celebrity career retrospective interview", "movie cast reunion behind the scenes", "Access Hollywood celebrity interview extended", "celebrity red carpet special backstage interview", "fashion craftsmanship couture atelier how made", "Vogue fashion new designers style explained", "new music album performance pop culture", "television entertainment new releases behind the scenes", "celebrity cast games impressions talk show Graham Norton Conan Fallon", "Lilly Singh late night cast interview games", "actors reunite classic TV cast behind the scenes"];
       const recent = [...new Set([...saved, "celebrity news this week recap", "entertainment news red carpet highlights"])].slice(0, 4)
         .map(topic => ({ topic, discovery: false, archive: false, recentDays: 14 }));
       const features: TvSearch[] = Array.from({ length: 8 - recent.length }, (_, i) => ({
@@ -239,7 +252,7 @@ export function planTvSearches(profile: TvProfile, cursor: number): TvSearch[] {
     { topic: `${leagues[Math.floor(cursor / 6) % leagues.length]} football match highlights`, discovery: false });
   if (profile.mandatoryDaily) {
     const choices = leagues.length ? leagues : ["Premier League", "Champions League", "La Liga", "Bundesliga", "Serie A", "Ligue 1"];
-    const league = choices[Math.floor(cursor / 6) % choices.length];
+    const league = choices[Math.floor(cursor / (usesCableProgramming(profile) ? 5 : 6)) % choices.length];
     topics.splice(0, 2, { topic: "new official Hollywood movie trailer", discovery: false }, { topic: `${league} official short match highlights`, discovery: false });
   }
   if (profile.discoveryPercent > 0) for (let i = 0, added = 0; i < cableDiscoverySearches.length && added < 2; i++) {
@@ -257,29 +270,33 @@ export function planTvSearches(profile: TvProfile, cursor: number): TvSearch[] {
   }
   if (profile.mandatoryDaily && cursor > 0 && Math.floor(cursor / 6) % 30 === 0) topics[topics.length - 1] = { topic: "Premier League Champions League 2010 2020 classic match highlights", discovery: true };
   else if (profile.mandatoryDaily && cursor > 0 && Math.floor(cursor / 6) % 7 === 0) topics[topics.length - 1] = { topic: "Saturday Night Live classic funny sketch", discovery: true };
-  else if (profile.strictComfort && profile.mandatoryDaily && topics.length > 3) {
-    const creatorTopics = ["engineering invention experiment backyard builds", "creative trick shots sports team challenge", "short visual innovations inventions technology explained", "slow motion unexpected science experiments"];
-    topics[Math.min(topics.length - 1, 2)] = { topic: creatorTopics[Math.floor(cursor / 6) % creatorTopics.length], discovery: true };
-  }
   let archiveSlots = Math.round(topics.length * profile.archivePercent / 100);
-  return topics.map((entry) => {
-    const lane = categoryForVideo({ title: entry.topic, topic: "", channelTitle: "", description: "" } as TvCandidate);
+  const planned: TvSearch[] = topics.map((entry) => {
+    const lane = categoryForVideo({ title: entry.topic, topic: "", channelTitle: "", channelId: "", description: "" } as TvCandidate);
     const weekly = ["football", "sports", "news"].includes(lane);
     const current = weekly || ["trailers", "technology", "awards", "fashion", "motorsport"].includes(lane) || (lane === "gaming" && /new|latest|news|review|features/i.test(entry.topic));
     const classic = /classic (?:match|funny)/i.test(entry.topic);
     const archive = classic || (!current && archiveSlots-- > 0);
     return { ...entry, archive, recentDays: weekly ? 7 : 30 };
   });
+  if (usesCableProgramming(profile) && profile.discoveryPercent > 0 && planned.length > 3) {
+    const [, topic, recentDays] = cableSearches[Math.floor(cursor / 5) % cableSearches.length];
+    planned[2] = { topic, discovery: true, archive: false, recentDays };
+  }
+  return planned;
 }
 
 // A conservative metadata screen; it cannot certify the contents of a video.
 export function passesMetadataFilter(video: TvCandidate, profile: TvProfile, now = Date.now()) {
+  const cable = usesCableProgramming(profile);
   const verifiedPreview = video.officialTrailer && previewTitle.test(video.title);
-  const verifiedClip = video.officialNetwork && tvClipTitle.test(video.title);
+  const verifiedClip = video.officialNetwork && (tvClipTitle.test(video.title) || cable && Boolean(video.officialPublisher));
+  const programmeClip = cable && Boolean(video.cableLane);
   const specialistClip = isStationPublisher(profile.stationMode, video.channelId);
   const markedShort = /(?:#shorts?\b|\byoutube shorts\b|\bvertical (?:trailer|teaser|promo)\b)/i.test(`${video.title} ${video.description}`);
-  if (markedShort || (!(verifiedPreview || verifiedClip || specialistClip) && !isLongFormVideo(video))) return false;
+  if (markedShort || (!(verifiedPreview || verifiedClip || programmeClip || specialistClip) && !isLongFormVideo(video))) return false;
   if ((profile.sharedTv || profile.strictComfort) && video.matureRating) return false;
+  if ((profile.sharedTv || profile.strictComfort) && profile.stationMode !== "faith" && sharedScreenBlocked(video, profile.stationMode)) return false;
   const text = `${video.title} ${video.description} ${video.channelTitle}`.toLowerCase();
   if (profile.excludeHorror && /\b(horror|terror|terrifying|nightmare|slasher|gore|gory|haunted|possession|possessed|exorcis[mt]|satanic|demonic|occult|conjuring|annabelle|insidious|evil dead|the nun|saw\s*(?:[ivx]+|\d+)|five nights at freddy|fnaf)\b/i.test(`${video.title} ${video.description.slice(0, 1200)}`)) return false;
   if ((profile.strictComfort || profile.stationMode !== "tv") && !fitsStation(video, profile) &&
@@ -288,7 +305,8 @@ export function passesMetadataFilter(video: TvCandidate, profile: TvProfile, now
   if (profile.stationMode === "popculture") {
     const feature = video.durationSeconds >= 6 * 60 && /\b(interviews?|roundtables?|cast reunion|career retrospective|behind the scenes|red carpet special|career timeline|looks back|couture|craftsmanship|atelier|design process|fashion history|how .+ (?:is |are )?made)\b/i.test(video.title) &&
       !/\b(breaking news|gossip|weekly recap|this week)\b/i.test(video.title);
-    if (!Number.isFinite(age) || age > (feature ? 365 : specialistClip ? 30 : 14) * 86400000) return false;
+    const archiveInterview = video.cableLane === "celebrity" && video.durationSeconds <= 15 * 60;
+    if (!Number.isFinite(age) || (!archiveInterview && age > (feature ? 365 : specialistClip ? 30 : 14) * 86400000)) return false;
   }
   if (profile.stationMode === "faith" && (!Number.isFinite(age) || age > 180 * 86400000)) return false;
   if (profile.strictComfort && /\b(occult(?:ic|ism)?|demons?|demonic|satan(?:ic)?|witchcraft|sorcery|gothic|dark fantasy|horror|conjuring|annabelle|exorcist|erotic|sexual|sex scene|raunchy|striptease|culture war|political rant|anti.woke rant)\b/i.test(`${video.title} ${video.channelTitle} ${video.description.slice(0, 400)}`)) return false;
@@ -314,8 +332,10 @@ export function passesMetadataFilter(video: TvCandidate, profile: TvProfile, now
     const favourite = [...(profile.favoriteCelebrities ?? []), ...(profile.franchises ?? [])].some((name) => `${format} ${video.description.slice(0, 240)}`.toLowerCase().includes(name.toLowerCase()));
     // Explicit affinity works without AI; marked discovery candidates can bring new guests.
     const discoveryGuest = profile.celebrityDiscoveryPercent > 0 && video.discovery;
-    if (interview && lane !== "football" && !(video.durationSeconds <= 15 * 60 && (favourite || specialistClip || (["celebrity", "film", "comedy", "awards"].includes(lane) && (profile.aiEnabled || discoveryGuest || verifiedClip))))) return false;
-    if (["football", "sports"].includes(lane) && /\b(highlights?|recap)\b/i.test(video.title) && Date.parse(video.publishedAt) < now - 7 * 86400000 && !(lane === "football" && profile.allowClassicFootball && /\b201\d\b|\b2020\b/.test(video.title) && video.score >= 0.8)) return false;
+    if (interview && lane !== "football" && !(video.durationSeconds <= 15 * 60 && (favourite || specialistClip || (["celebrity", "film", "comedy", "awards"].includes(lane) && (profile.aiEnabled || discoveryGuest || verifiedClip || programmeClip))))) return false;
+    const matchReport = /\b(highlights?|goals?|recaps?|ucl today|best bits|post.match|matchday|top 10)\b/i.test(video.title);
+    if (["football", "sports"].includes(lane) && matchReport && age > 7 * 86400000 &&
+      !(lane === "football" && profile.allowClassicFootball && /\b201\d\b|\b2020\b/.test(video.title) && video.score >= 0.8)) return false;
     if (lane === "trailers" && Date.parse(video.publishedAt) < now - 30 * 86400000) return false;
     if (profile.mandatoryDaily && lane === "trailers" && !video.officialTrailer) return false;
     if (profile.strictComfort && lane === "awards" && !/\b(recap|roundup|round.up|highlights|full ceremony|full show|monologue)\b/i.test(video.title)) return false;
@@ -323,13 +343,13 @@ export function passesMetadataFilter(video: TvCandidate, profile: TvProfile, now
   if ((categoryForVideo(video) === "health" || profile.stationMode === "lifeskills") && /\b(miracle cure|cures? cancer|detox cure|lose \d+ pounds in|stop your medication)\b/i.test(video.title)) return false;
   if (profile.footballFocus === "european-world-cup" && categoryForVideo(video) === "football" && /\b(nfl|super bowl|american football|college football|mls|saudi pro league)\b/i.test(video.title) && !(profile.selectedSports?.includes("american-football") && /\b(nfl|super bowl|american football|college football)\b/i.test(video.title))) return false;
   if (profile.monthlyMotorsport && categoryForVideo(video) === "motorsport" && Date.parse(video.publishedAt) < now - 31 * 86400000) return false;
-  const minimum = verifiedPreview ? 45 : verifiedClip || specialistClip ? 90 : 120;
+  const minimum = verifiedPreview ? 45 : verifiedClip || programmeClip || specialistClip ? 90 : 120;
   const maximum = profile.strictComfort && profile.stationMode === "tv"
-    ? Math.min(profile.maxVideoMinutes, creatorPriority(video) ? 35 : /documentary|how it.s made|full episode|factory|manufactur|restoration/i.test(video.title) ? 40 : 25) : profile.maxVideoMinutes;
+    ? Math.min(profile.maxVideoMinutes, creatorPriority(video) ? 35 : /documentary|how it.s made|full episode|factory|manufactur|restoration/i.test(video.title) || programmeClip && ["history", "nature", "manufacturing", "travel"].includes(categoryForVideo(video)) ? 40 : 25) : profile.maxVideoMinutes;
   return Number.isFinite(video.durationSeconds) && video.durationSeconds >= minimum && video.durationSeconds <= maximum * 60;
 }
 
-export type MixContext = { categoryCounts?: Map<TvLane, number>; channelCounts?: Map<string, number>; queued?: TvCandidate[]; recentLanes?: TvLane[]; monthlyMotorsportSeen?: boolean; classicFootballSeen?: boolean; maxItems?: number; deliveredSeconds?: number; previousAppendSeconds?: number; balanceRuntime?: boolean };
+export type MixContext = { categoryCounts?: Map<TvLane, number>; channelCounts?: Map<string, number>; queued?: TvCandidate[]; recentLanes?: TvLane[]; recentFootball?: string[]; monthlyMotorsportSeen?: boolean; classicFootballSeen?: boolean; maxItems?: number; deliveredSeconds?: number; previousAppendSeconds?: number; balanceRuntime?: boolean };
 
 export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, excluded: Set<string>, now = Date.now(), context: MixContext = {}) {
   const available = candidates.filter((v) => !excluded.has(v.videoId) && passesMetadataFilter(v, profile, now));
@@ -338,33 +358,41 @@ export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, exclu
   const channels = new Map(context.channelCounts);
   const topics = new Map(context.categoryCounts);
   const compact = profile.strictComfort && profile.stationMode === "tv";
-  const lifeSkills = profile.stationMode === "lifeskills";
+  const cable = usesCableProgramming(profile);
   const faith = profile.stationMode === "faith";
   const maxItems = context.maxItems ?? 40;
   const targetSeconds = profile.sessionMinutes * 60 - (context.previousAppendSeconds ?? 0);
   const targetCount = compact ? Math.min(maxItems, Math.ceil(profile.sessionMinutes / 7)) : maxItems;
-  const practicalCounts = new Map<string, number>();
   const specificTopics = new Map<string, number>();
   if (!context.queued?.length && profile.stationMode === "tv") context.categoryCounts?.forEach((count, topic) => specificTopics.set(topic, count));
-  context.queued?.forEach(video => { const topic = mixTopic(video, profile, categoryForVideo(video)); specificTopics.set(topic, (specificTopics.get(topic) ?? 0) + 1); });
-  const countPractical = (video: TvCandidate) => {
-    const topic = lifeSkillsTopic(video);
-    practicalCounts.set(topic, (practicalCounts.get(topic) ?? 0) + 1);
-  };
-  if (lifeSkills) context.queued?.forEach(countPractical);
+  context.queued?.forEach(video => {
+    if (cable && video.officialTrailer && previewTitle.test(video.title)) return;
+    const topic = mixTopic(video, profile, categoryForVideo(video));
+    specificTopics.set(topic, (specificTopics.get(topic) ?? 0) + 1);
+  });
+  const queued = context.queued ?? [];
+  const networkOf = (video: TvCandidate) => video.officialPublisher ?? (video.officialNetwork ? video.channelId : "");
+  const previewOf = (video: TvCandidate) => video.officialTrailer && previewTitle.test(video.title) ? previewProgram(video.title) : "";
+  const coveredTrailers = new Set(queued.map(previewOf).filter(Boolean));
+  const coveredFootball = new Set(queued.filter(video => categoryForVideo(video) === "football").map(footballCoverage));
+  const recentFootball = new Map<string, number>();
+  context.recentFootball?.forEach(league => recentFootball.set(league, (recentFootball.get(league) ?? 0) + 1));
   let localNewsCount = context.queued?.filter(isLocalNews).length ?? 0;
   const coveredCreators = new Set((context.queued ?? []).filter(creatorPriority).map(v => v.channelId));
-  const coveredNetworks = new Set<string>();
-  const networkTarget = compact ? Math.min(4, Math.ceil(profile.sessionMinutes / 35)) : 0;
+  const coveredNetworks = new Set(queued.map(networkOf).filter(Boolean));
+  const networkTarget = cable ? Infinity : compact ? Math.min(4, Math.ceil(profile.sessionMinutes / 35)) : 0;
   let seconds = context.deliveredSeconds ?? 0;
   while (selected.length < maxItems) {
     const wantArchive = (profile.stationMode === "tv" || profile.stationMode === "childhood") &&
       (selected.filter((v) => isArchive(v, now)).length / (selected.length + 1)) * 100 < profile.archivePercent;
     const eligible = available.filter((v) => {
       const lane = categoryForVideo(v);
-      const cap = (lane === "motorsport" && profile.monthlyMotorsport) || (compact && lane === "science") ? 1 : Math.min(3, profile.maxPerTopic ?? 3);
-      const channelLimit = faith ? 4 : lifeSkills && /^(?:sprouts|the school of life)/i.test(v.channelTitle) ? 1 : 2;
-      const topicAvailable = faith || (specificTopics.get(mixTopic(v, profile, lane)) ?? 0) < cap;
+      const cap = lane === "motorsport" && profile.monthlyMotorsport ? 1 : Math.min(3, profile.maxPerTopic ?? 3);
+      const channelLimit = faith ? 4 : profile.stationMode === "lifeskills" && /^(?:sprouts|the school of life)/i.test(v.channelTitle) ? 1 : 2;
+      const studioPreview = cable && v.officialTrailer && previewTitle.test(v.title);
+      const programme = studioPreview ? previewOf(v) : "";
+      if (programme && coveredTrailers.has(programme)) return false;
+      const topicAvailable = faith || studioPreview || (specificTopics.get(mixTopic(v, profile, lane)) ?? 0) < cap;
       return !seen.has(v.videoId) && (channels.get(v.channelId) ?? 0) < channelLimit && topicAvailable &&
         !(profile.stationMode === "tv" && localNewsCount >= 1 && isLocalNews(v)) &&
         !(v.classicFootball && (context.classicFootballSeen || selected.some(item => item.classicFootball))) &&
@@ -373,16 +401,33 @@ export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, exclu
     const lastLane = selected.length ? categoryForVideo(selected[selected.length - 1]) : undefined;
     const wantDiscovery = selected.filter((v) => v.discovery).length / (selected.length + 1) * 100 < (profile.discoveryPercent ?? 25);
     const missingRequired: TvLane[] = profile.mandatoryDaily ? (["trailers", "football"] as const).filter(lane => !(topics.get(lane) ?? 0)) : [];
-    const boostNetwork = (video: TvCandidate) => Number(coveredNetworks.size < networkTarget && video.officialNetwork && !coveredNetworks.has(video.channelId));
+    const boostNetwork = (video: TvCandidate) => {
+      const name = networkOf(video);
+      return Number(Boolean(name && coveredNetworks.size < networkTarget && !coveredNetworks.has(name)));
+    };
+    const boostProgramme = (video: TvCandidate) => {
+      const lane = categoryForVideo(video);
+      return Number(cable && (lane === "football" ? !coveredFootball.has(footballCoverage(video)) : cableVariety.has(lane) && !topics.get(lane)));
+    };
     const boostCreator = (video: TvCandidate) => compact && coveredCreators.size < 4 && !coveredCreators.has(video.channelId) ? creatorPriority(video) : 0;
+    const footballPriority = (video: TvCandidate) => {
+      if (!cable || categoryForVideo(video) !== "football") return 0;
+      const league = footballCoverage(video);
+      if (coveredFootball.has(league)) return 0;
+      if (league === "CBS panel" && video.cableLane === "football") return 2;
+      return 1 / (1 + (recentFootball.get(league) ?? 0));
+    };
     const topicCount = (video: TvCandidate) => specificTopics.get(mixTopic(video, profile, categoryForVideo(video))) ?? 0;
 
     const pace = Math.max(180, (targetSeconds - seconds) / Math.max(1, targetCount - selected.length));
     eligible.sort((a, b) =>
       Number(missingRequired.includes(categoryForVideo(b))) - Number(missingRequired.includes(categoryForVideo(a))) ||
+      boostProgramme(b) - boostProgramme(a) ||
+      (categoryForVideo(a) === "football" && categoryForVideo(b) === "football" ? footballPriority(b) - footballPriority(a) : 0) ||
+      (cable ? boostNetwork(b) - boostNetwork(a) : 0) ||
       boostCreator(b) - boostCreator(a) ||
       Number(categoryForVideo(a) === lastLane) - Number(categoryForVideo(b) === lastLane) ||
-      boostNetwork(b) - boostNetwork(a) ||
+      (cable ? 0 : boostNetwork(b) - boostNetwork(a)) ||
       (faith ? 0 : topicCount(a) - topicCount(b)) ||
       Number(Boolean(b.discovery) === wantDiscovery) - Number(Boolean(a.discovery) === wantDiscovery) ||
       (context.recentLanes?.filter((lane) => lane === categoryForVideo(a)).length ?? 0) - (context.recentLanes?.filter((lane) => lane === categoryForVideo(b)).length ?? 0) ||
@@ -397,15 +442,18 @@ export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, exclu
       index > 1 && categoryForVideo(video) !== lane && categoryForVideo(selected[index - 1]) !== lane) : -1;
     if (gap >= 0) selected.splice(gap, 0, next);
     else selected.push(next);
-    if (next.officialNetwork) coveredNetworks.add(next.channelId);
+    const publisher = networkOf(next);
+    if (publisher) coveredNetworks.add(publisher);
+    const programme = previewOf(next);
+    if (programme) coveredTrailers.add(programme);
+    if (lane === "football") coveredFootball.add(footballCoverage(next));
     if (creatorPriority(next)) coveredCreators.add(next.channelId);
     if (isLocalNews(next)) localNewsCount++;
-    if (lifeSkills) countPractical(next);
     seen.add(next.videoId);
     channels.set(next.channelId, (channels.get(next.channelId) ?? 0) + 1);
     topics.set(lane, (topics.get(lane) ?? 0) + 1);
     const topic = mixTopic(next, profile, lane);
-    specificTopics.set(topic, (specificTopics.get(topic) ?? 0) + 1);
+    if (!(cable && next.officialTrailer && previewTitle.test(next.title))) specificTopics.set(topic, (specificTopics.get(topic) ?? 0) + 1);
     seconds += next.durationSeconds;
   }
   return selected;
