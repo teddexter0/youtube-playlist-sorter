@@ -60,7 +60,8 @@ const db = { collection: () => ({ doc: () => ref }), runTransaction: async fn =>
 }) };
 const originalLoad = Module._load;
 Module._load = function(request, parent, ...args) {
-  if (parent?.filename === path.resolve(__dirname, '../lib/tv.ts')) {
+  const mockedModules = ['../lib/tv.ts', '../lib/tv-curation.ts'].map(file => path.resolve(__dirname, file));
+  if (mockedModules.includes(parent?.filename)) {
     if (request === './station-refresh') return { prepareStationRefresh: async (_id, _key, items) => ({ items, held: false, token: '', retiring: [], started: false }), finishStationRefresh: async () => {} };
     if (request === './station-history') return { knownSeenIds: async () => new Set(), rememberSeen: async () => {} };
     if (request === './station-sources') return { stationSources: async () => ({ origins: new Map(), warnings: [] }) };
