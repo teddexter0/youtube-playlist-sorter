@@ -14,3 +14,27 @@ export async function rememberSeen(userId: string, ids: string[], source: string
   }
   return unique.length;
 }
+
+export async function rememberDatedWatches(userId: string, watches: { videoId: string; watchedAt: string }[], now = Date.now()) {
+  const clean = new Map<string, string>();
+  for (const watch of watches) {
+    const time = Date.parse(watch.watchedAt);
+    if (!Number.isFinite(time) || time > now) continue;
+    const at = new Date(time).toISOString();
+    if (at > (clean.get(watch.videoId) ?? "")) clean.set(watch.videoId, at);
+  }
+  const rows = [...clean];
+  const db = adminDb();
+  const collection = db.collection("users").doc(userId).collection("watched");
+  for (let offset = 0; offset < rows.length; offset += 400) {
+    const batch = rows.slice(offset, offset + 400);
+    await db.runTransaction(async tx => {
+      const snaps = await tx.getAll(...batch.map(([id]) => collection.doc(id)));
+      const prior = new Map(snaps.map(snap => [snap.id, snap.data()?.historyWatchedAt]));
+      for (const [id, at] of batch) {
+        if (at > (prior.get(id) ?? "")) tx.set(collection.doc(id), { historyWatchedAt: at }, { merge: true });
+      }
+    });
+  }
+  return rows.length;
+}

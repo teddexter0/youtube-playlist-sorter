@@ -55,6 +55,8 @@ export type UserSettings = {
   personalStationVersion?: number;
   personalLineupDurationRaised?: boolean;
   personalDiscoveryVersion?: number;
+  personalTvCurationVersion?: number;
+  tvManualPicks?: import("./tv-curation").ManualTvPick[];
   tvLineupAppendStations?: import("./station-rules").StationKey[];
   stationCursors?: Partial<Record<import("./station-rules").StationKey, number>>;
   tvHistory?: string[];

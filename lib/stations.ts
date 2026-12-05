@@ -23,22 +23,26 @@ export function hasDailyPersonalStations(user: UserSettings) {
 }
 
 async function raisePersonalLineupDuration(user: UserSettings) {
-  if (!hasDailyPersonalStations(user) || user.personalDiscoveryVersion === 1) return user;
+  if (!hasDailyPersonalStations(user) || (user.personalDiscoveryVersion === 1 && user.personalTvCurationVersion === 1)) return user;
   const ref = adminDb().collection("users").doc(user.userId);
   return adminDb().runTransaction(async tx => {
     const saved = (await tx.get(ref)).data() as UserSettings & { tvLockUntil?: number };
-    if (!saved || saved.personalDiscoveryVersion === 1 || !hasDailyPersonalStations(saved)) return saved ?? user;
+    if (!saved || !hasDailyPersonalStations(saved) || (saved.personalDiscoveryVersion === 1 && saved.personalTvCurationVersion === 1)) return saved ?? user;
     if ((saved.tvLockUntil ?? 0) > Date.now()) throw new Error("A playlist update is already running. The new duration will apply on the next run.");
     const profiles = { ...saved.stationProfiles };
     const raise = (profile?: UserSettings["tv"]) => tvProfileSchema.parse({
       ...profile, sessionMinutes: 240, maxPerTopic: 3, durationOrder: true
     });
-    const tv = raise(saved.tv);
+    const currentTv = saved.personalDiscoveryVersion === 1 ? tvProfileSchema.parse(saved.tv) : raise(saved.tv);
+    const tv = saved.personalTvCurationVersion === 1 ? currentTv :
+      tvProfileSchema.parse({ ...currentTv, sessionMinutes: Math.min(720, currentTv.sessionMinutes + 45) });
     profiles.tv = tv;
-    for (const key of activeStationKeys(saved)) {
-      if (key !== "tv") profiles[key] = raise(profiles[key]);
+    if (saved.personalDiscoveryVersion !== 1) {
+      for (const key of activeStationKeys(saved)) {
+        if (key !== "tv") profiles[key] = raise(profiles[key]);
+      }
     }
-    const patch = { tv, tvPreviewHash: tvProfileHash(tv), stationProfiles: profiles, personalLineupDurationRaised: true, personalDiscoveryVersion: 1 };
+    const patch = { tv, tvPreviewHash: tvProfileHash(tv), stationProfiles: profiles, personalLineupDurationRaised: true, personalDiscoveryVersion: 1, personalTvCurationVersion: 1 };
     tx.update(ref, patch);
     return { ...saved, ...patch };
   });

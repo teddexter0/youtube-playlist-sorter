@@ -13,6 +13,7 @@ export type CandidateOrigin = {
   topic: string;
   discovery: boolean;
   subscribed?: boolean;
+  curation?: "hand-picked" | "surprise";
   officialTrailer?: boolean;
   officialNetwork?: boolean;
   officialPublisher?: string;

@@ -205,3 +205,20 @@ test('Kenya catalogues and embedding flags are evaluated before playback', () =>
   assert.equal(playableInRegion(clip({ blocked: ['US'] }, { embeddable: false }), 'KE', true), false);
   assert.equal(playableInRegion(clip({ allowed: ['KE'] }, { embeddable: true }), 'KE', true), true);
 });
+
+test('TV reserves an eligible familiar-channel pick and keeps room for both kinds of discovery', () => {
+  const profile = { ...defaultTvProfile, sessionMinutes: 35, strictComfort: true, sharedTv: true };
+  const candidates = [
+    video('watched-blocked', { channelId: 'familiar', title: 'Uncensored raunchy dating show', category: 'technology', durationSeconds: 240 }),
+    video('watched-fresh', { channelId: 'familiar', title: 'How a tiny robot builds a bridge', category: 'technology', durationSeconds: 240 }),
+    video('watched-recent', { channelId: 'yesterday', title: 'A new robot prototype', category: 'technology', durationSeconds: 240 }),
+    video('surprise', { title: 'Restoring rare museum objects', category: 'arts', curation: 'surprise', discovery: true }),
+    video('related', { title: 'Train journeys and scenic railway', category: 'travel', curation: 'hand-picked', discovery: true }),
+    video('regular', { title: 'A rare bird in the wild', category: 'nature', score: 1 })
+  ];
+  const context = { personalTv: true, watchedChannels: new Set(['familiar', 'yesterday']), recentChannels: new Set(['yesterday']), maxItems: 3 };
+  const mix = selectTvMix(candidates, profile, new Set(), now, context);
+  assert.equal(mix[0].videoId, 'watched-fresh');
+  assert.deepEqual(new Set(mix.slice(1).map(video => video.curation)), new Set(['hand-picked', 'surprise']));
+  assert.equal(selectTvMix(candidates, profile, new Set(['watched-fresh']), now, context)[0].videoId, 'watched-recent');
+});

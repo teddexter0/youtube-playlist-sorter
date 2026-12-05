@@ -10,7 +10,7 @@ import { defaultTvProfile } from "@/lib/tv-profile";
 import { getVideos, getYouTubeAccountTaste, listOwnPlaylistTitles, uniquePlaylistTitle, findOwnedStationPlaylist, youtubeForUser } from "@/lib/google";
 import crypto from "crypto";
 import { tvErrorDetails } from "@/lib/tv-error";
-import { rememberSeen } from "@/lib/station-history";
+import { rememberDatedWatches, rememberSeen } from "@/lib/station-history";
 import { enableStations, runStations } from "@/lib/stations";
 import { searchPublishers, publisherFromChannel } from "@/lib/publishers";
 import { parseIsoDurationSeconds } from "@/lib/playlist";
@@ -29,6 +29,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("autopilot"), enabled: z.boolean() }),
   z.object({ action: z.literal("queue") }),
   z.object({ action: z.literal("import-watched"), videoIds: z.array(z.string().regex(/^[\w-]{11}$/)).max(1000) }),
+  z.object({ action: z.literal("import-dated-watches"), watches: z.array(z.object({ videoId: z.string().regex(/^[\w-]{11}$/), watchedAt: z.string().datetime({ offset: true }) })).max(1000) }),
   z.object({ action: z.literal("start") }),
   z.object({ action: z.literal("import-taste") }),
   z.object({ action: z.literal("save"), profile: tvProfileSchema }),
@@ -59,6 +60,7 @@ export async function POST(request: NextRequest) {
     if (body.action === "progress") return NextResponse.json({ ok: true, progress: await recordPlayback(userId, body.videoId, body.seconds, body.eventId) }, { headers: { "cache-control": "private, no-store" } });
     if (body.action === "autopilot") return NextResponse.json({ ok: true, profile: await enableStations(user, body.enabled), enabled: body.enabled });
     if (body.action === "import-watched") return NextResponse.json({ ok: true, imported: await rememberSeen(userId, body.videoIds, "watch-history-import") });
+    if (body.action === "import-dated-watches") return NextResponse.json({ ok: true, imported: await rememberDatedWatches(userId, body.watches) });
     if (body.action === "queue") {
       if (!user.tv?.playlistId) return NextResponse.json({ videos: [] });
       const yt = youtubeForUser(user);

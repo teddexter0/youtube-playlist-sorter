@@ -4,6 +4,25 @@ export function watchedIdsFromExport(text: string) {
   for (const match of text.matchAll(/(?:youtube\.com\/watch\?(?:[^\s"<>]*?&(?:amp;)?)?v=|youtu\.be\/)([\w-]{11})/g)) ids.add(match[1]);
   return [...ids];
 }
+export function datedWatchesFromExport(text: string) {
+  try {
+    const rows: unknown = JSON.parse(text);
+    if (!Array.isArray(rows)) return [];
+    const latest = new Map<string, string>();
+    for (const row of rows) {
+      const titleUrl = row?.titleUrl;
+      const at = typeof row?.time === "string" ? Date.parse(row.time) : NaN;
+      if (typeof titleUrl !== "string" || !Number.isFinite(at)) continue;
+      const videoId = watchedIdsFromExport(titleUrl)[0];
+      if (!videoId) continue;
+      const watchedAt = new Date(at).toISOString();
+      if (watchedAt > (latest.get(videoId) ?? "")) latest.set(videoId, watchedAt);
+    }
+    return [...latest].map(([videoId, watchedAt]) => ({ videoId, watchedAt }));
+  } catch {
+    return [];
+  }
+}
 export function namesFromImdbCsv(text: string) {
   const rows: string[][] = []; let row: string[] = [], cell = "", quote = false;
   for (let i = 0; i <= text.length; i++) {

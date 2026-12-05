@@ -118,6 +118,7 @@ export type TvCandidate = {
   officialNetwork?: boolean;
   officialPublisher?: string;
   cableLane?: TvLane;
+  curation?: "hand-picked" | "surprise";
   footballCoverage?: string;
   matureRating?: boolean;
   audioLanguage?: string;
@@ -349,7 +350,7 @@ export function passesMetadataFilter(video: TvCandidate, profile: TvProfile, now
   return Number.isFinite(video.durationSeconds) && video.durationSeconds >= minimum && video.durationSeconds <= maximum * 60;
 }
 
-export type MixContext = { categoryCounts?: Map<TvLane, number>; channelCounts?: Map<string, number>; queued?: TvCandidate[]; recentLanes?: TvLane[]; recentFootball?: string[]; monthlyMotorsportSeen?: boolean; classicFootballSeen?: boolean; maxItems?: number; deliveredSeconds?: number; previousAppendSeconds?: number; balanceRuntime?: boolean };
+export type MixContext = { categoryCounts?: Map<TvLane, number>; channelCounts?: Map<string, number>; queued?: TvCandidate[]; recentLanes?: TvLane[]; recentFootball?: string[]; monthlyMotorsportSeen?: boolean; classicFootballSeen?: boolean; maxItems?: number; deliveredSeconds?: number; previousAppendSeconds?: number; balanceRuntime?: boolean; personalTv?: boolean; watchedChannels?: ReadonlySet<string>; recentChannels?: ReadonlySet<string> };
 
 export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, excluded: Set<string>, now = Date.now(), context: MixContext = {}) {
   const available = candidates.filter((v) => !excluded.has(v.videoId) && passesMetadataFilter(v, profile, now));
@@ -362,7 +363,7 @@ export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, exclu
   const faith = profile.stationMode === "faith";
   const maxItems = context.maxItems ?? 40;
   const targetSeconds = profile.sessionMinutes * 60 - (context.previousAppendSeconds ?? 0);
-  const targetCount = compact ? Math.min(maxItems, Math.ceil(profile.sessionMinutes / 7)) : maxItems;
+  const targetCount = compact ? Math.min(maxItems, Math.ceil(profile.sessionMinutes / (context.personalTv ? 6 : 7))) : maxItems;
   const specificTopics = new Map<string, number>();
   if (!context.queued?.length && profile.stationMode === "tv") context.categoryCounts?.forEach((count, topic) => specificTopics.set(topic, count));
   context.queued?.forEach(video => {
@@ -373,6 +374,8 @@ export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, exclu
   const queued = context.queued ?? [];
   const networkOf = (video: TvCandidate) => video.officialPublisher ?? (video.officialNetwork ? video.channelId : "");
   const previewOf = (video: TvCandidate) => video.officialTrailer && previewTitle.test(video.title) ? previewProgram(video.title) : "";
+  let familiarPicked = queued.some(video => context.watchedChannels?.has(video.channelId));
+  const curationPicked = new Set(queued.flatMap(video => video.curation ? [video.curation] : []));
   const coveredTrailers = new Set(queued.map(previewOf).filter(Boolean));
   const coveredFootball = new Set(queued.filter(video => categoryForVideo(video) === "football").map(footballCoverage));
   const recentFootball = new Map<string, number>();
@@ -425,8 +428,13 @@ export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, exclu
     const topicCount = (video: TvCandidate) => specificTopics.get(mixTopic(video, profile, categoryForVideo(video))) ?? 0;
 
     const pace = Math.max(180, (targetSeconds - seconds) / Math.max(1, targetCount - selected.length));
+    const familiarPriority = (video: TvCandidate) => !familiarPicked && context.watchedChannels?.has(video.channelId)
+      ? context.recentChannels?.has(video.channelId) ? 1 : 2 : 0;
+    const discoveryPriority = (video: TvCandidate) => Number(Boolean(video.curation && !curationPicked.has(video.curation)));
     eligible.sort((a, b) =>
+      familiarPriority(b) - familiarPriority(a) ||
       Number(missingRequired.includes(categoryForVideo(b))) - Number(missingRequired.includes(categoryForVideo(a))) ||
+      discoveryPriority(b) - discoveryPriority(a) ||
       boostProgramme(b) - boostProgramme(a) ||
       (categoryForVideo(a) === "football" && categoryForVideo(b) === "football" ? footballPriority(b) - footballPriority(a) : 0) ||
       (cable ? boostNetwork(b) - boostNetwork(a) : 0) ||
@@ -442,6 +450,8 @@ export function selectTvMix(candidates: TvCandidate[], profile: TvProfile, exclu
         (profile.stationMode === "popculture" ? (Math.min(1200, b.durationSeconds) - Math.min(1200, a.durationSeconds)) / 2400 : 0));
     const next = eligible[0];
     if (!next) break;
+    familiarPicked ||= Boolean(context.watchedChannels?.has(next.channelId));
+    if (next.curation) curationPicked.add(next.curation);
     const lane = categoryForVideo(next);
     const gap = compact && lane === lastLane ? selected.findIndex((video, index) =>
       index > 1 && categoryForVideo(video) !== lane && categoryForVideo(selected[index - 1]) !== lane) : -1;

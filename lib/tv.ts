@@ -18,6 +18,7 @@ import { playableInRegion } from "./video-format";
 import { previewTitle, usTvNetworks } from "./tv-network-sources";
 import { channelSourceKey } from "./channel-sources";
 import { studioSources } from "./studio-sources";
+import { handPickedTvSearch, manualTvTail, mergeManualTvPicks, readTopWatchedChannels, recentChannelUploads, surpriseTvSearch } from "./tv-curation";
 
 export const tvQueueCapacity = 60;
 
@@ -37,6 +38,7 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
   const cable = usesCableProgramming(profile);
   const owner = envValue("PERSONAL_STATION_EMAIL");
   const region = owner && user.email?.toLowerCase() === owner.toLowerCase() ? "KE" : undefined;
+  const personalTv = key === "tv" && profile.stationMode === "tv" && Boolean(region);
   if (!profile.playlistId || (!profile.interests.length && profile.stationMode === "tv")) throw new Error("Save a TV playlist and at least one interest first.");
   if (mode === "live" && !options.manual && (!profile.liveEnabled || user.tvPreviewHash !== tvProfileHash(profile))) {
     throw new Error("Preview your saved TV preferences, then enable daily TV before running live.");
@@ -93,17 +95,40 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
         priorBatchItems = existingItems.filter(item => item.id && !baselineIds.has(item.id));
       }
     }
+    const previousManualPicks = user.tvManualPicks ?? [];
+    const manualPicks = personalTv && !refresh?.started ? mergeManualTvPicks(previousManualPicks, manualTvTail(queue.map(item => ({
+      videoId: item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId ?? "",
+      addedAt: item.snippet?.publishedAt, channelId: item.snippet?.videoOwnerChannelId, title: item.snippet?.title
+    })), new Set(user.tvHistory))) : previousManualPicks;
+    if (personalTv && mode === "live" && manualPicks.some((pick, index) => pick.videoId !== previousManualPicks[index]?.videoId)) {
+      await ref.update({ tvManualPicks: manualPicks });
+    }
+    const seeds = personalTv && profile.discoveryPercent > 0 ? manualPicks.filter(pick =>
+      !sharedScreenBlocked({ title: pick.title, channelTitle: "", description: "" }, "tv")) : [];
     const accountTaste = profile.useYouTubeLikes ? await getYouTubeAccountTaste(youtube) : null;
     const excluded = new Set([...queue.map(item => item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId ?? ""), ...(user.tvHistory ?? []), ...Object.keys(user.tvFeedback ?? {})]);
     for (const id of accountTaste?.likedVideoIds ?? []) excluded.add(id);
     const blockedChannels = new Set(Object.values(user.tvFeedback ?? {}).filter((f) => f.action === "block-channel").map((f) => f.channelId));
     const warnings: string[] = [];
+    const watchedChannels = new Set(personalTv ? await readTopWatchedChannels(user, youtube).catch(() => {
+      warnings.push("Recent watched channels could not be checked for this mix.");
+      return [];
+    }) : []);
     const origins = new Map<string, CandidateOrigin>();
-    const add = (id: string | null | undefined, topic: string, discovery = false, subscribed = false) => { if (id) { if (!origins.has(id)) origins.set(id, { topic, discovery, subscribed }); else if (subscribed) origins.get(id)!.subscribed = true; } };
+    const add = (id: string | null | undefined, topic: string, discovery = false, subscribed = false, curation?: CandidateOrigin["curation"]) => {
+      if (!id) return;
+      const origin = origins.get(id);
+      if (!origin) origins.set(id, { topic, discovery, subscribed, curation });
+      else {
+        if (subscribed) origin.subscribed = true;
+        if (curation && !origin.curation) Object.assign(origin, { curation, discovery: true });
+      }
+    };
     // Keep the same eight-call budget while covering twice as many topics.
     const day = Math.floor(Date.now() / 86400000);
     const cursor = key === "tv" ? user.tvSearchCursor ?? 0 : user.stationCursors?.[key] ?? 0;
     const topics = planTvSearches(profile, cursor);
+    const curationQueries = new Map<number, CandidateOrigin["curation"]>();
     const likedIds = Object.entries(user.tvFeedback ?? {}).filter(([, f]) => f.action === "like").slice(-20).map(([id]) => id);
     const liked = await getVideos(youtube, likedIds);
     const likedTitles = [...(accountTaste?.likedTitles ?? []), ...liked.map(v => v.snippet?.title ?? "")];
@@ -133,9 +158,41 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       const index = topics.findLastIndex((topic, index) => topic.discovery && index !== 2);
       if (adaptive && index >= 0) topics[index] = { topic: adaptive, discovery: true, archive: false, recentDays: 365 * 4 };
     }
+    if (personalTv && profile.discoveryPercent > 0) {
+      const rotate = Math.floor(cursor / 5);
+      const discoverySlots = topics.flatMap((topic, index) => topic.discovery && index !== 2 &&
+        !/classic (?:match|funny)/i.test(topic.topic) ? [index] : []);
+      const surprise = discoverySlots[0];
+      if (surprise !== undefined) {
+        topics[surprise] = { topic: surpriseTvSearch(rotate), discovery: true, archive: false, recentDays: 365 * 6 };
+        curationQueries.set(surprise, "surprise");
+      }
+      const related = handPickedTvSearch(seeds, rotate);
+      const slot = discoverySlots[1];
+      if (related && slot !== undefined) {
+        topics[slot] = { topic: related, discovery: true, archive: false, recentDays: 365 * 4 };
+        curationQueries.set(slot, "hand-picked");
+      }
+    }
     if (profile.preferredHandles.length || profile.studioHandles.length || profile.publisherSources.length || profile.mandatoryDaily || ["faith", "popculture", "lifeskills"].includes(profile.stationMode)) {
       const direct = await stationSources(user, profile, cursor, region);
       direct.origins.forEach((origin, id) => origins.set(id, origin)); warnings.push(...direct.warnings);
+    }
+    if (personalTv) {
+      const seedChannels = [...new Set(seeds.map(pick => pick.channelId))];
+      const offset = Math.floor(cursor / 5);
+      const related = new Set(Array.from({ length: Math.min(3, seedChannels.length) }, (_, index) => seedChannels[(offset + index) % seedChannels.length]));
+      const sourceIds = [...new Set([...watchedChannels, ...related])].filter(id => !blockedChannels.has(id));
+      try {
+        const uploads = await recentChannelUploads(youtube, sourceIds, warnings);
+        for (const { id, channelId } of uploads) {
+          const fromSeed = related.has(channelId);
+          add(id, fromSeed ? "Channels you added to TV" : "Frequently watched channels", fromSeed, false, fromSeed ? "hand-picked" : undefined);
+        }
+      } catch {
+        warnings.push("Uploads from familiar channels could not be checked for this mix.");
+      }
+      for (const pick of manualPicks) excluded.add(pick.videoId);
     }
     const searches = await Promise.all(topics.map(async ({ archive, recentDays, topic, videoDuration }, index) => youtube.search.list({
       part: ["snippet"], type: ["video"], q: topic, maxResults: profile.stationMode === "childhood" ? 10 : 20,
@@ -153,7 +210,7 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
     })));
     if (searches.some(result => !result)) warnings.push("YouTube search quota ran out. This mix includes picks from available channels.");
     searches.forEach((result, i) => {
-      for (const item of result?.data.items ?? []) add(item.id?.videoId, topics[i].topic, topics[i].discovery);
+      for (const item of result?.data.items ?? []) add(item.id?.videoId, topics[i].topic, topics[i].discovery, false, curationQueries.get(i));
     });
     if (profile.useSubscriptions && profile.stationMode !== "faith") {
       const subscribed = Array.from(await getSubscribedChannelIds(youtube));
@@ -188,6 +245,7 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
         officialNetwork: official && Boolean(origin?.officialNetwork),
         officialPublisher: official ? origin?.officialPublisher : undefined,
         cableLane: official ? origin?.cableLane : undefined,
+        curation: origin?.curation,
         footballCoverage: official ? origin?.footballCoverage : undefined,
         matureRating: ["mpaaR", "mpaaNc17", "mpaaX"].includes(rating?.mpaaRating ?? "") || ["tvpgMa", "tvpg14"].includes(rating?.tvpgRating ?? ""),
         durationSeconds: parseIsoDurationSeconds(video.contentDetails?.duration), score: 0.7,
@@ -206,14 +264,23 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       return blockedChannels.has(candidate.channelId) || !passesMetadataFilter(candidate, profile) ? [] : [candidate];
     });
     {
-      const positiveSignals = tasteKeywords([...likedTitles, ...referenceTitles]);
+      const positiveSignals = tasteKeywords([...likedTitles, ...referenceTitles, ...seeds.map(pick => pick.title)]);
       candidates = candidates.map(video => ({ ...video, score: video.score + tasteAffinity(video, positiveSignals) }));
       const now = Date.now();
       const requiredLane = (video: TvCandidate) => Number(profile.mandatoryDaily && ["trailers", "football"].includes(categoryForVideo(video))) +
         Number(cable && Boolean(video.officialPublisher));
       if (profile.stationMode !== "childhood") candidates.sort((a, b) => requiredLane(b) - requiredLane(a) || tvRankingScore(b, profile, now) - tvRankingScore(a, profile, now));
       if (profile.aiEnabled && candidates.length) try {
-        candidates = await rankTvCandidates(diverseRankingWindow(candidates, profile, categoryForVideo), profile, likedTitles);
+        const used = new Map<string, number>();
+        const priority = candidates.filter(video => {
+          const signal = watchedChannels.has(video.channelId) ? video.channelId : video.curation;
+          if (!signal || (used.get(signal) ?? 0) >= 2) return false;
+          used.set(signal, (used.get(signal) ?? 0) + 1);
+          return true;
+        });
+        const ids = new Set(priority.map(video => video.videoId));
+        const others = diverseRankingWindow(candidates.filter(video => !ids.has(video.videoId)), profile, categoryForVideo, 120 - priority.length);
+        candidates = await rankTvCandidates([...priority, ...others], profile, likedTitles);
       } catch (error) {
         if (!region) throw error;
         warnings.push("AI ranking was unavailable. This mix used your viewing rules and YouTube metadata.");
@@ -249,15 +316,20 @@ export async function runTvForUser(user: UserSettings, mode: "dry-run" | "live",
       channelCounts.set(queued.channelId, (channelCounts.get(queued.channelId) ?? 0) + 1);
     }
     const recent = (user.tvRecent ?? []).filter((v) => Date.parse(v.at) > Date.now() - 31 * 86400000);
+    const recentChannels = new Set(recent.filter(video => Date.parse(video.at) > Date.now() - 3 * 86400000).map(video => video.channelId));
     const deliveredSeconds = appendBatch || refresh?.started ? queuedVideos.reduce((total, video) => total + parseIsoDurationSeconds(video.contentDetails?.duration), 0) : 0;
     let videos = selectTvMix(candidates, profile, excluded, Date.now(), { categoryCounts, channelCounts, queued: queuedCandidates, deliveredSeconds, previousAppendSeconds: options.previousAppendSeconds,
       maxItems: Math.max(0, Math.min((options.appendLimit ?? options.maxItems ?? tvQueueCapacity) - ((appendBatch || refresh?.started) ? priorBatchItems.length : 0), capacity - existingItems.length)),
       balanceRuntime: options.maxItems !== undefined,
+      personalTv, watchedChannels, recentChannels,
       recentLanes: recent.filter((v) => Date.parse(v.at) > Date.now() - 3 * 86400000).map((v) => v.category),
       recentFootball: recent.filter(v => v.footballCompetition && Date.parse(v.at) > Date.now() - 7 * 86400000).map(v => v.footballCompetition!),
       monthlyMotorsportSeen: recent.some((v) => v.category === "motorsport"),
       classicFootballSeen: recent.some(v => v.classicFootball)
     });
+    if (watchedChannels.size && ![...queuedCandidates, ...videos].some(video => watchedChannels.has(video.channelId))) {
+      warnings.push("No unseen pick from your most-watched channels fit this TV mix.");
+    }
     const orderByDuration = profile.durationOrder;
     let orderQueue = orderByDuration && !appendBatch && !refresh?.token;
     if (orderByDuration) videos = videos.sort((a, b) => a.durationSeconds - b.durationSeconds);

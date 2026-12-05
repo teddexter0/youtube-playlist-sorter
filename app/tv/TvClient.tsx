@@ -14,7 +14,7 @@ import ViewingToggles from "./ViewingToggles";
 import WeeklyFilters from "./WeeklyFilters";
 import { studioSources } from "@/lib/studio-sources";
 import { sports } from "@/lib/sports";
-import { watchedIdsFromExport, namesFromImdbCsv } from "@/lib/history-import";
+import { datedWatchesFromExport, watchedIdsFromExport, namesFromImdbCsv } from "@/lib/history-import";
 import { stationNames, type StationKey } from "@/lib/station-rules";
 
 export default function TvClient({ initialProfile, aiAvailable, email, autopilot = false, stations, personal = false, personalDaily = false, enabledStations = ["tv"] }: { initialProfile: TvProfile; aiAvailable: boolean; email?: string; autopilot?: boolean; stations?: Partial<Record<StationKey, TvProfile>>; personal?: boolean; personalDaily?: boolean; enabledStations?: StationKey[] }) {
@@ -118,9 +118,17 @@ export default function TvClient({ initialProfile, aiAvailable, email, autopilot
   }
   async function importHistory(file?: File) {
     if (!file) return;
-    const ids = watchedIdsFromExport(await file.text());
-    if (!ids.length) { setHasError(true); setMessage("No YouTube watch links found. Choose the watch-history JSON or HTML from Google Takeout."); return; }
+    const contents = await file.text();
+    const dated = datedWatchesFromExport(contents);
+    const withDates = new Set(dated.map(watch => watch.videoId));
+    const ids = watchedIdsFromExport(contents).filter(id => !withDates.has(id));
+    if (!ids.length && !dated.length) { setHasError(true); setMessage("No YouTube watch links found. Choose the watch-history JSON or HTML from Google Takeout."); return; }
     let imported = 0;
+    for (let i = 0; i < dated.length; i += 1000) {
+      const data = await request({ action: "import-dated-watches", watches: dated.slice(i, i + 1000) });
+      if (!data) return;
+      imported += data.imported;
+    }
     for (let i = 0; i < ids.length; i += 1000) {
       const data = await request({ action: "import-watched", videoIds: ids.slice(i, i + 1000) });
       if (!data) return;
@@ -194,7 +202,7 @@ export default function TvClient({ initialProfile, aiAvailable, email, autopilot
           <div className="feedback-row">{["like", "skip", "watched", "block-channel"].map((value) => <button key={value} disabled={busy} aria-pressed={rated[video.videoId] === value} onClick={() => feedback(video.videoId, value)}>{rated[video.videoId] === value ? "V " : ""}{value === "block-channel" ? "less of this channel" : value}</button>)}</div></div>
       </article>)}</div>{!run.videos.length ? <div className="empty-lineup"><span>?</span><h3>A little room for tomorrow.</h3><p>No new picks fit this run. Broaden your interests or clear finished videos from your queue.</p></div> : null}
     </section> : null}
-    <div className="grid extras-grid"><details className="panel" id="reference-tools"><summary>One-time history import &amp; feedback <span>+</span></summary><p>YouTube does not share native watch history or skips. Import your Google Takeout watch-history JSON or HTML once to exclude older watched videos. Only IDs are uploaded. App skips are remembered. TV can refresh after half qualify as watched (two minutes each, completed shorter clips, or explicit watched marks) or after 48 hours.</p><label>Import watched videos<input type="file" accept=".json,.html,application/json,text/html" disabled={busy} onChange={(e) => void importHistory(e.target.files?.[0])} /></label><p>Already watched something outside this app? Paste its YouTube link below and mark it watched. Like and Skip guide future picks; Less of this channel blocks that channel for your account.</p><label>YouTube video link or ID<input value={feedbackId} onChange={(e) => { const raw = e.target.value.trim(); const match = raw.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/); setFeedbackId(match?.[1] ?? raw); }} placeholder="https://www.youtube.com/watch?v=..." /></label><div className="toolbar">{["like", "skip", "watched", "block-channel"].map((value) => <button className="secondary" key={value} disabled={busy || !/^[\w-]{11}$/.test(feedbackId)} onClick={() => feedback(feedbackId, value)}>{value.replace("-", " ")}</button>)}</div></details>
+    <div className="grid extras-grid"><details className="panel" id="reference-tools"><summary>One-time history import &amp; feedback <span>+</span></summary><p>YouTube does not share native watch history or skips. Import your Google Takeout watch-history JSON or HTML once to exclude older watched videos. JSON imports include video IDs and watch dates, which can inform your 90-day channel mix. HTML imports include video IDs. App skips are remembered. TV can refresh after half qualify as watched (two minutes each, completed shorter clips, or explicit watched marks) or after 48 hours.</p><label>Import watched videos<input type="file" accept=".json,.html,application/json,text/html" disabled={busy} onChange={(e) => void importHistory(e.target.files?.[0])} /></label><p>Already watched something outside this app? Paste its YouTube link below and mark it watched. Like and Skip guide future picks; Less of this channel blocks that channel for your account.</p><label>YouTube video link or ID<input value={feedbackId} onChange={(e) => { const raw = e.target.value.trim(); const match = raw.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/); setFeedbackId(match?.[1] ?? raw); }} placeholder="https://www.youtube.com/watch?v=..." /></label><div className="toolbar">{["like", "skip", "watched", "block-channel"].map((value) => <button className="secondary" key={value} disabled={busy || !/^[\w-]{11}$/.test(feedbackId)} onClick={() => feedback(feedbackId, value)}>{value.replace("-", " ")}</button>)}</div></details>
       <details className="panel" id="account-controls"><summary>Account &amp; privacy <span>?</span></summary><p>Connected as <strong>{email ?? "your Google account"}</strong>. Subscriptions guide your station like a trusted mentor; your filters still decide what belongs. Your station uses your account only. YouTube&apos;s private Home algorithm and watch history aren&apos;t imported.</p><div className="toolbar"><a className="button secondary" href="/api/auth/google/start">Switch Google account</a><form action="/api/auth/logout" method="post"><button type="submit" className="text-button">Sign out</button></form></div><button className="text-button" disabled={busy} onClick={disconnect}>Disconnect &amp; delete my app data</button><p className="fineprint"><a href="/privacy">Privacy policy</a> � <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google connection controls ?</a></p></details></div>
   </>;
 }
